@@ -19,7 +19,7 @@ describe('WebMCPValidator SDK (Programmatic API)', () => {
   });
 
   it('exposes version and convenience alias', () => {
-    expect(WebMCPValidator.version).toBe('0.1.1');
+    expect(WebMCPValidator.version).toBe('0.2.0');
     expect(WebMCP).toBe(WebMCPValidator);
   });
 

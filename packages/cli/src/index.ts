@@ -23,7 +23,7 @@ const program = new Command();
 program
   .name('webmcp-validator')
   .description('Audit, scan, and validate WebMCP tools on websites')
-  .version('0.1.1');
+  .version('0.2.0');
 
 function getGradeBadge(grade: GradeRating): string {
   switch (grade) {

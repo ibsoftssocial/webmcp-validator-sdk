@@ -43,7 +43,7 @@ export const WebMCPReadinessReportSchema = z.object({
   /** Whether the audit passed the threshold (default: >= 80) */
   passed: z.boolean(),
   /** Breakdown by category */
-  categories: z.record(FindingCategorySchema, CategoryScoreSchema),
+  categories: z.partialRecord(FindingCategorySchema, CategoryScoreSchema),
   /** List of all discovered tools */
   tools: z.array(DiscoveredToolSchema),
   /** Total count of tools discovered */

@@ -152,7 +152,7 @@ npm install -g webmcp-validator-cli
 Once installed globally, both `webmcp` and `webmcp-validator` binary aliases are available:
 ```bash
 webmcp --version
-# Output: 0.1.1
+# Output: 0.2.0
 ```
 
 ---
