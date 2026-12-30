@@ -14,7 +14,7 @@ describe('Multi-Source Discovery Engine (Day 4)', () => {
 
   beforeAll(async () => {
     server = await startMockServer({ port: 0 });
-    scanner = new PlaywrightScanner({ headless: true, persistentBrowser: true });
+    scanner = new PlaywrightScanner({ headless: true, persistentBrowser: true, allowPrivateNetwork: true });
   });
 
   afterAll(async () => {
@@ -92,6 +92,7 @@ describe('Multi-Source Discovery Engine (Day 4)', () => {
     it('fetches and parses linked manifest correctly', async () => {
       const result = await discoverManifest({
         pageUrl: server.getUrl('/declarative'),
+        allowPrivateNetwork: true,
         linkedManifestUrls: [server.getUrl('/mcp/manifest.json')],
       });
 
@@ -113,6 +114,7 @@ describe('Multi-Source Discovery Engine (Day 4)', () => {
     it('probes standard /.well-known/mcp.json fallback when no link is provided', async () => {
       const result = await discoverManifest({
         pageUrl: server.getUrl('/'),
+        allowPrivateNetwork: true,
         linkedManifestUrls: [],
         probeWellKnown: true,
       });
@@ -125,6 +127,7 @@ describe('Multi-Source Discovery Engine (Day 4)', () => {
     it('handles non-existent manifests gracefully without throwing', async () => {
       const result = await discoverManifest({
         pageUrl: server.getUrl('/non-existent'),
+        allowPrivateNetwork: true,
         linkedManifestUrls: [server.getUrl('/missing-manifest.json')],
       });
 
@@ -137,6 +140,7 @@ describe('Multi-Source Discovery Engine (Day 4)', () => {
     it('fetches and extracts /llms.txt content', async () => {
       const result = await discoverAgentDirectives({
         pageUrl: server.getUrl('/'),
+        allowPrivateNetwork: true,
         probeWellKnown: true,
       });
 
@@ -149,6 +153,7 @@ describe('Multi-Source Discovery Engine (Day 4)', () => {
     it('fetches /robots.txt and analyzes AI crawler permissions', async () => {
       const result = await discoverAgentDirectives({
         pageUrl: server.getUrl('/'),
+        allowPrivateNetwork: true,
         probeWellKnown: true,
       });
 

@@ -8,6 +8,7 @@ import { PlaywrightScanner } from './playwright-scanner.js';
 import { lintWebMCP } from '../linter/linter.js';
 import { calculateReadinessScore, calculateGrade } from '../scorer/scorer.js';
 import { fetchAndParseSitemap } from '../discovery/sitemap-parser.js';
+import { NetworkGuard } from '../net/index.js';
 
 /**
  * Executes concurrent, multi-page WebMCP AI readiness audits with browser pooling,
@@ -28,18 +29,27 @@ export async function batchAudit(options: BatchAuditOptions): Promise<BatchAudit
   }
 
   // 2. Resolve URLs from sitemap if provided
+  const errors: Array<{ url: string; error: string }> = [];
+  const untrustedUrls = new Set<string>();
   if (options.sitemapUrl) {
-    try {
-      const sitemapRes = await fetchAndParseSitemap(options.sitemapUrl, {
-        limit: options.limit ?? 50,
-      });
-      for (const u of sitemapRes.urls) {
-        if (!rawUrls.includes(u)) {
-          rawUrls.push(u);
-        }
+    const allowPrivateNetwork = options.scannerOptions?.allowPrivateNetwork;
+    const sitemapRes = await fetchAndParseSitemap(options.sitemapUrl, {
+      limit: options.limit ?? 50,
+      allowPrivateNetwork,
+    });
+    const sitemapIsPrivate = await NetworkGuard.forTarget(sitemapRes.sitemapUrl, { allowPrivateNetwork }).then(
+      (guard) => guard.allowPrivate,
+      () => false
+    );
+    for (const u of sitemapRes.urls) {
+      if (!rawUrls.includes(u)) {
+        rawUrls.push(u);
+        // The user did not enter these, so a public sitemap must not open the private network
+        if (!sitemapIsPrivate) untrustedUrls.add(u);
       }
-    } catch (err: any) {
-      // Continue with any explicit URLs
+    }
+    if (sitemapRes.errors.length > 0) {
+      errors.push({ url: options.sitemapUrl, error: sitemapRes.errors.join('; ') });
     }
   }
 
@@ -48,18 +58,19 @@ export async function batchAudit(options: BatchAuditOptions): Promise<BatchAudit
   const targetUrls = rawUrls.slice(0, limit);
 
   if (targetUrls.length === 0) {
-    throw new Error('No valid URLs provided or discovered to audit in batchAudit()');
+    const reason = errors.map((e) => `: ${e.error}`).join('');
+    throw new Error(`No valid URLs provided or discovered to audit in batchAudit()${reason}`);
   }
 
   const reports: WebMCPReadinessReport[] = [];
-  const errors: Array<{ url: string; error: string }> = [];
   const concurrency = Math.max(1, Math.min(options.concurrency ?? 3, 10));
   const failUnder = options.failUnder ?? 80;
 
   // 3. Initialize persistent browser scanner
   const scanner = new PlaywrightScanner({
     persistentBrowser: true,
-    headless: true,
+    headless: options.scannerOptions?.headless ?? true,
+    executablePath: options.scannerOptions?.executablePath,
   });
 
   let completedCount = 0;
@@ -84,18 +95,13 @@ export async function batchAudit(options: BatchAuditOptions): Promise<BatchAudit
         try {
           // Scan single page using pooled browser
           const detection = await scanner.scan({
-            url,
             ...options.scannerOptions,
+            url,
+            ...(untrustedUrls.has(url) ? { allowPrivateNetwork: false } : {}),
           });
 
           // Check if page navigation failed completely
-          if (
-            detection.scanErrors.length > 0 &&
-            (!detection.httpStatus ||
-              detection.scanErrors.some(
-                (e) => e.includes('Scanner error') || e.includes('page.goto')
-              ))
-          ) {
+          if (detection.scanFailed) {
             const fatalMsg = detection.scanErrors.join('; ');
             errors.push({ url, error: fatalMsg });
             completedCount++;
@@ -211,6 +217,7 @@ export async function batchAudit(options: BatchAuditOptions): Promise<BatchAudit
     averageScore,
     overallGrade,
     passed,
+    passingScore: options.failUnder,
     reports,
     errors,
     summary: {

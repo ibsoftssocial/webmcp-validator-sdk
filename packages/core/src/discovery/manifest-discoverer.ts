@@ -1,4 +1,6 @@
-import { DiscoveredTool, ManifestDiscoveryResult } from '../types/index.js';
+import { DiscoveredTool, ManifestDiscoveryResult, sanitizeToolDefinition } from '../types/index.js';
+import { guardedFetchFor } from '../net/index.js';
+import { looksLikeHtml, PROBE_USER_AGENT } from './content-guards.js';
 
 export interface ManifestDiscovererOptions {
   /** Target page URL being audited */
@@ -9,8 +11,10 @@ export interface ManifestDiscovererOptions {
   probeWellKnown?: boolean;
   /** Timeout for HTTP requests in milliseconds (default: 5000) */
   timeoutMs?: number;
-  /** Custom fetch implementation (defaults to global fetch) */
+  /** Custom fetch implementation (defaults to one that keeps public pages out of private networks) */
   fetchFn?: typeof fetch;
+  /** Allow a page URL that is localhost or a private address (default: false) */
+  allowPrivateNetwork?: boolean;
 }
 
 /**
@@ -21,7 +25,7 @@ export interface ManifestDiscovererOptions {
  */
 export async function discoverManifest(options: ManifestDiscovererOptions): Promise<ManifestDiscoveryResult> {
   const { pageUrl, linkedManifestUrls = [], timeoutMs = 5000 } = options;
-  const fetchFn = options.fetchFn ?? globalThis.fetch;
+  const fetchFn = options.fetchFn ?? (await guardedFetchFor(pageUrl, options));
   const errors: string[] = [];
 
   let origin = '';
@@ -79,7 +83,7 @@ export async function discoverManifest(options: ManifestDiscovererOptions): Prom
       const wkProbe = await fetchFn(new URL('/.well-known/webmcp', origin).href, {
         signal: AbortSignal.timeout(Math.min(timeoutMs, 2000)),
       });
-      if (wkProbe.ok) {
+      if (wkProbe.ok && !looksLikeHtml(await wkProbe.text(), wkProbe.headers?.get?.('content-type'))) {
         hasWellKnownWebmcp = true;
       }
     } catch {}
@@ -92,7 +96,7 @@ export async function discoverManifest(options: ManifestDiscovererOptions): Prom
       const response = await fetchFn(candidateUrl, {
         headers: {
           'Accept': 'application/json, text/plain, */*',
-          'User-Agent': 'WebMCP-Validator/0.2.0 (+https://github.com/ibsoftssocial/webmcp-validator-sdk)',
+          'User-Agent': PROBE_USER_AGENT,
         },
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -101,22 +105,21 @@ export async function discoverManifest(options: ManifestDiscovererOptions): Prom
         continue;
       }
 
-      if (candidateUrl.includes('/.well-known/webmcp')) {
-        hasWellKnownWebmcp = true;
-      }
-
       const rawText = await response.text();
       const trimmed = rawText.trim();
 
       // Guard against SPA fallback HTML being returned as status 200
-      if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
+      if (looksLikeHtml(trimmed, response.headers?.get?.('content-type'))) {
         continue;
+      }
+
+      if (candidateUrl.includes('/.well-known/webmcp')) {
+        hasWellKnownWebmcp = true;
       }
 
       let parsedData: any;
       try {
         parsedData = JSON.parse(trimmed);
-        isValidJson = true;
       } catch (jsonErr) {
         errors.push(`Manifest at ${candidateUrl} contained invalid JSON: ${(jsonErr as Error).message}`);
         continue;
@@ -125,6 +128,7 @@ export async function discoverManifest(options: ManifestDiscovererOptions): Prom
       if (!parsedData || typeof parsedData !== 'object') {
         continue;
       }
+      isValidJson = true;
 
       // Extract tools from parsed manifest
       const rawTools = Array.isArray(parsedData.tools) ? parsedData.tools : [];
@@ -133,12 +137,10 @@ export async function discoverManifest(options: ManifestDiscovererOptions): Prom
       const tools: DiscoveredTool[] = rawTools
         .filter((t: any) => t && typeof t === 'object' && typeof t.name === 'string')
         .map((t: any) => {
+          const { tool, problems } = sanitizeToolDefinition(t);
+          errors.push(...problems);
           return {
-            name: t.name,
-            description: typeof t.description === 'string' ? t.description : '',
-            inputSchema: t.inputSchema && typeof t.inputSchema === 'object' ? t.inputSchema : { type: 'object' },
-            annotations: t.annotations && typeof t.annotations === 'object' ? t.annotations : undefined,
-            metadata: t.metadata && typeof t.metadata === 'object' ? t.metadata : undefined,
+            ...tool,
             source: 'manifest' as const,
             rawSourceUrl: candidateUrl,
             discoveredAt: timestamp,

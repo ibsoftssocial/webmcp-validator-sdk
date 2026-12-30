@@ -38,6 +38,7 @@ jobs:
         uses: ibsoftssocial/webmcp-validator-sdk@main
         with:
           url: 'http://localhost:3000'
+          allow-private-network: 'true' # Needed for localhost, which is blocked by default
           fail-under: '80'
           format: 'pretty'
 ```
@@ -67,6 +68,9 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
       - name: Run WebMCP Scan with SARIF Export
         run: |
           npx webmcp-validator-cli scan https://staging.example.com \
@@ -91,6 +95,7 @@ Generate JUnit XML reports to display test runs in GitHub Actions UI summaries:
 - name: Run WebMCP Audit (JUnit XML)
   run: |
     npx webmcp-validator-cli scan http://localhost:3000 \
+      --allow-private-network \
       --format junit \
       -o reports/junit.xml \
       --fail-under 80
@@ -118,7 +123,7 @@ webmcp_readiness:
   stage: audit
   image: node:20
   before_script:
-    - npx playwright install-deps chromium
+    - npx playwright install --with-deps chromium
   script:
     - npx webmcp-validator-cli scan https://staging.example.com --fail-under 80 --format junit -o junit.xml
   artifacts:
@@ -154,7 +159,7 @@ pipelines:
 The `--fail-under` flag controls the strictness of CI gating:
 
 - Exit Code `0`: Audit score is equal to or greater than the threshold (or passed).
-- Exit Code `1`: Audit score is strictly lower than the threshold, breaking the pipeline.
+- Exit Code `1`: Audit score is strictly lower than the threshold, an option value is invalid, or a page could not be loaded, breaking the pipeline.
 
 ```bash
 # Permissive warning mode (score >= 60 passes)

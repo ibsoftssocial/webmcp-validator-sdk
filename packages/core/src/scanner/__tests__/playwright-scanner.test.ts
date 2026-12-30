@@ -8,7 +8,7 @@ describe('PlaywrightScanner (Day 3 Core Scanner Engine)', () => {
 
   beforeAll(async () => {
     server = await startMockServer({ port: 0 });
-    scanner = new PlaywrightScanner({ headless: true, persistentBrowser: true });
+    scanner = new PlaywrightScanner({ headless: true, persistentBrowser: true, allowPrivateNetwork: true });
   });
 
   afterAll(async () => {
@@ -84,6 +84,7 @@ describe('PlaywrightScanner (Day 3 Core Scanner Engine)', () => {
     // Port 1 is reserved and typically unreachable
     const result = await scanUrl('http://127.0.0.1:1/non-existent', {
       defaultTimeoutMs: 2000,
+      allowPrivateNetwork: true,
     });
 
     expect(result.tools).toHaveLength(0);

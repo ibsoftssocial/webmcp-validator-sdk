@@ -1,6 +1,7 @@
-import { BatchAuditResult, ReporterOptions, WebMCPReadinessReport } from '../types/index.js';
-import { renderSarifReport } from './sarif-reporter.js';
-import { renderJunitReport } from './junit-reporter.js';
+import { BatchAuditResult, ReporterOptions } from '../types/index.js';
+import { renderSarifLog } from './sarif-reporter.js';
+import { escapeXml, renderJunitSuites } from './junit-reporter.js';
+import { codeSpan, escapeMarkdown, pageLink } from './markdown-escape.js';
 
 function escapeHtml(str: string): string {
   return str
@@ -136,7 +137,7 @@ export function renderBatchMarkdownReport(
   lines.push('# WebMCP Site-Wide Batch Audit Report');
   lines.push('');
   lines.push(`- **Site-Wide Average Score:** **${result.averageScore}/100** (Grade ${result.overallGrade})`);
-  lines.push(`- **Status:** ${result.passed ? '✅ PASSED' : '❌ FAILED'}`);
+  lines.push(`- **Status:** ${result.passed ? '✅ PASSED' : '❌ FAILED'}${result.passingScore !== undefined ? ` (Score ≥ ${result.passingScore} required)` : ''}`);
   lines.push(`- **Pages Audited:** ${result.successfulAudits} succeeded, ${result.failedAudits} errors (${result.totalUrls} total)`);
   lines.push(`- **Total Tools Discovered:** ${result.summary.totalToolsDiscovered} (${result.summary.uniqueTools.length} unique)`);
   lines.push(`- **Findings Summary:** ${result.summary.errorCount} Errors, ${result.summary.warningCount} Warnings, ${result.summary.infoCount} Info`);
@@ -149,11 +150,11 @@ export function renderBatchMarkdownReport(
 
   for (const r of result.reports) {
     const status = r.passed ? '✅ Passed' : '⚠️ Below Threshold';
-    lines.push(`| [${r.url}](${r.url}) | **${r.overallScore}/100** | ${r.grade} | ${status} | ${r.toolCount} | ${r.summary.errorCount}E / ${r.summary.warningCount}W |`);
+    lines.push(`| ${pageLink(r.url)} | **${r.overallScore}/100** | ${r.grade} | ${status} | ${r.toolCount} | ${r.summary.errorCount}E / ${r.summary.warningCount}W |`);
   }
 
   for (const e of result.errors) {
-    lines.push(`| [${e.url}](${e.url}) | **0/100** | F | ❌ Error | 0 | ${e.error} |`);
+    lines.push(`| ${pageLink(e.url)} | — | — | ❌ Error | — | ${escapeMarkdown(e.error)} |`);
   }
   lines.push('');
 
@@ -175,8 +176,8 @@ export function renderBatchMarkdownReport(
     for (const t of result.summary.uniqueTools) {
       const ro = t.annotations?.readOnlyHint ? '✅' : '—';
       const conf = (t.annotations?.consequentialHint || t.annotations?.confirmationHint) ? '⚠️ Yes' : '—';
-      const desc = (t.description || '*No description*').replace(/\n+/g, ' ');
-      lines.push(`| \`${t.name}\` | \`${t.source}\` | ${ro} | ${conf} | ${desc} |`);
+      const desc = t.description ? escapeMarkdown(t.description) : '*No description*';
+      lines.push(`| ${codeSpan(t.name)} | \`${t.source}\` | ${ro} | ${conf} | ${desc} |`);
     }
     lines.push('');
   }
@@ -191,27 +192,7 @@ export function renderBatchSarifReport(
   result: BatchAuditResult,
   options?: ReporterOptions
 ): string {
-  const combinedReport: WebMCPReadinessReport = {
-    url: result.reports[0]?.url || 'https://webmcp.local/batch',
-    timestamp: result.timestamp,
-    overallScore: result.averageScore,
-    grade: result.overallGrade,
-    passed: result.passed,
-    categories: result.reports[0]?.categories || ({} as any),
-    tools: result.summary.uniqueTools as any,
-    toolCount: result.summary.uniqueTools.length,
-    findings: result.reports.flatMap((r) => r.findings),
-    summary: {
-      totalFindings: result.summary.totalFindings,
-      errorCount: result.summary.errorCount,
-      warningCount: result.summary.warningCount,
-      infoCount: result.summary.infoCount,
-      hasNavigatorModelContext: result.reports.some((r) => r.summary.hasNavigatorModelContext),
-      hasLlmsTxt: result.reports.some((r) => r.summary.hasLlmsTxt),
-    },
-  };
-
-  return renderSarifReport(combinedReport, options);
+  return renderSarifLog(result.reports, result.errors, options);
 }
 
 /**
@@ -219,25 +200,29 @@ export function renderBatchSarifReport(
  */
 export function renderBatchJunitReport(
   result: BatchAuditResult,
-  options?: ReporterOptions
+  _options?: ReporterOptions
 ): string {
+  const suites = result.reports.map((report) => renderJunitSuites(report, report.url));
+  const failedPages = result.errors.length;
+  const total = (key: 'tests' | 'failures' | 'errors') => suites.reduce((sum, suite) => sum + suite[key], 0);
+
   const xmlLines: string[] = [];
   xmlLines.push('<?xml version="1.0" encoding="UTF-8"?>');
   xmlLines.push(
-    `<testsuites name="WebMCP Site-Wide Batch Audit" tests="${result.totalUrls}" failures="${result.failedAudits}" time="${(result.durationMs / 1000).toFixed(3)}">`
+    `<testsuites name="WebMCP Site-Wide Batch Audit" tests="${total('tests') + failedPages}" failures="${total('failures')}" errors="${total('errors') + failedPages}" time="${(result.durationMs / 1000).toFixed(3)}">`
   );
+  xmlLines.push(...suites.map((suite) => suite.xml));
 
-  for (const report of result.reports) {
-    const singleXml = renderJunitReport(report, options);
-    // Strip <?xml ...> and top-level <testsuites> tags, embedding the inner <testsuite> elements
-    const inner = singleXml
-      .replace(/<\?xml[^>]*\?>/g, '')
-      .replace(/<testsuites[^>]*>/g, '')
-      .replace(/<\/testsuites>/g, '')
-      .trim();
-    if (inner) {
-      xmlLines.push(inner);
+  if (failedPages > 0) {
+    xmlLines.push(
+      `  <testsuite name="webmcp.scan" tests="${failedPages}" failures="0" errors="${failedPages}" time="0.000" timestamp="${new Date(result.timestamp).toISOString()}">`
+    );
+    for (const e of result.errors) {
+      xmlLines.push(`    <testcase classname="webmcp.scan" name="${escapeXml(`Load ${e.url}`)}" time="0.000">`);
+      xmlLines.push(`      <error message="${escapeXml(e.error)}" type="ScanError">${escapeXml(e.error)}</error>`);
+      xmlLines.push('    </testcase>');
     }
+    xmlLines.push('  </testsuite>');
   }
 
   xmlLines.push('</testsuites>');
@@ -465,7 +450,7 @@ export function renderBatchHtmlReport(
         <div>
           <div class="stat-label">Average Score</div>
           <div class="stat-val" style="color: var(--grade-color);">${result.averageScore} / 100</div>
-          <div style="font-size: 0.8rem; color: var(--text-muted);">${result.passed ? 'PASSED' : 'FAILED'} (threshold ${result.overallGrade})</div>
+          <div style="font-size: 0.8rem; color: var(--text-muted);">${result.passed ? 'PASSED' : 'FAILED'}${result.passingScore !== undefined ? ` (threshold ${result.passingScore})` : ''}</div>
         </div>
       </div>
 

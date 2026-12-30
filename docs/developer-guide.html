@@ -583,7 +583,7 @@ console.log(`Passed: ${report.passed}`);</code></pre>
 webmcp scan https://webmcpworld.com
 
 # Audit local dev server with mobile viewport emulation
-webmcp scan http://localhost:3000 --mobile
+webmcp scan http://localhost:3000 --allow-private-network --mobile
 
 # Speed up scans by skipping image and media assets
 webmcp scan https://example.com --block-media
@@ -705,9 +705,9 @@ console.log(`Discovered ${detection.tools.length} tool definitions`);
 
 // 2. Evaluate against linter rules
 const lintResult = await WebMCPValidator.lint(detection, {
-  rules: ['IMP-001', 'TQ-001', 'SEC-001', 'SEC-002'],
+  includeRules: ['IMP-001', 'TQ-001', 'SEC-001', 'SEC-002'],
 });
-console.log(`Errors: ${lintResult.summary.errors}`);
+console.log(`Errors: ${lintResult.errorCount}`);
 
 // 3. Calculate score & grade
 const report = WebMCPValidator.score(detection, lintResult, {
@@ -725,7 +725,7 @@ await WebMCPValidator.saveReport(report, './audit.html');</code></pre>
 
 // 1. Discover URLs from sitemap
 const urls = await WebMCPValidator.crawlSitemap('https://webmcpworld.com/sitemap.xml', {
-  maxUrls: 20,
+  limit: 20,
 });
 
 // 2. Run batch audit with concurrency pooling
@@ -744,25 +744,19 @@ await WebMCPValidator.saveBatchReport(result, './site-audit.html');</code></pre>
         <div class="code-header"><span>Type Definitions</span></div>
         <pre><code>export interface WebMCPReadinessReport {
   url: string;
-  timestamp: string;
+  timestamp: number;        // Milliseconds since the epoch
   overallScore: number;     // 0 - 100
   grade: 'A' | 'B' | 'C' | 'D' | 'F';
   passed: boolean;
+  passingScore?: number;
+  scanFailed?: boolean;     // True when the page could not be loaded
+  scanErrors?: string[];
   toolCount: number;
-  categories: Record<ReadinessCategory, CategoryScore>;
-  checklist: ChecklistItem[];
-  lintSummary: LintSummary;
-  tools: ToolDeclaration[];
-  durationMs: number;
-}
-
-export type ReadinessCategory =
-  | 'declarative'
-  | 'infrastructure'
-  | 'agent-access'
-  | 'imperative'
-  | 'discovery-manifest'
-  | 'chrome-ai';</code></pre>
+  categories: Partial&lt;Record&lt;FindingCategory, CategoryScore&gt;&gt;;
+  tools: DiscoveredTool[];
+  findings: RuleFinding[];
+  summary: { totalFindings: number; errorCount: number; warningCount: number; infoCount: number; /* ... */ };
+}</code></pre>
       </div>
     </section>
 
@@ -793,11 +787,7 @@ jobs:
         run: |
           npx webmcp-validator-cli scan https://staging.example.com \
             --fail-under 80 \
-            --format markdown -o ./audit.md \
             --format sarif -o ./results.sarif
-      - name: Append to GitHub Step Summary
-        if: always()
-        run: cat ./audit.md >> $GITHUB_STEP_SUMMARY
       - name: Upload Security Alerts
         uses: github/codeql-action/upload-sarif@v3
         if: always()

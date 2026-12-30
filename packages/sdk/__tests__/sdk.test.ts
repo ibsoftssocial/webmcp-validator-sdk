@@ -24,20 +24,20 @@ describe('WebMCPValidator SDK (Programmatic API)', () => {
   });
 
   it('scans a website and discovers tools', async () => {
-    const result = await WebMCPValidator.scan(server.getUrl('/perfect'));
+    const result = await WebMCPValidator.scan({ url: server.getUrl('/perfect'), allowPrivateNetwork: true });
     expect(result.url).toContain('/perfect');
     expect(result.tools.length).toBeGreaterThan(0);
     expect(result.hasNavigatorModelContext).toBe(true);
   });
 
   it('runs linter rules on a scan result', async () => {
-    const result = await WebMCPValidator.scan(server.getUrl('/perfect'));
+    const result = await WebMCPValidator.scan({ url: server.getUrl('/perfect'), allowPrivateNetwork: true });
     const lint = await WebMCPValidator.lint(result);
     expect(lint.rulesExecuted).toBeGreaterThan(0);
   });
 
   it('calculates score and produces readiness report', async () => {
-    const result = await WebMCPValidator.scan(server.getUrl('/perfect'));
+    const result = await WebMCPValidator.scan({ url: server.getUrl('/perfect'), allowPrivateNetwork: true });
     const lint = await WebMCPValidator.lint(result);
     const report = WebMCPValidator.score(result, lint);
 
@@ -47,7 +47,7 @@ describe('WebMCPValidator SDK (Programmatic API)', () => {
   });
 
   it('performs end-to-end audit() in a single call', async () => {
-    const report = await WebMCPValidator.audit(server.getUrl('/perfect'));
+    const report = await WebMCPValidator.audit(server.getUrl('/perfect'), { scanner: { allowPrivateNetwork: true } });
 
     expect(report.url).toContain('/perfect');
     expect(report.overallScore).toBeGreaterThanOrEqual(90);
@@ -56,7 +56,7 @@ describe('WebMCPValidator SDK (Programmatic API)', () => {
   });
 
   it('generates multi-format report strings via SDK generateReport()', async () => {
-    const report = await WebMCPValidator.audit(server.getUrl('/perfect'));
+    const report = await WebMCPValidator.audit(server.getUrl('/perfect'), { scanner: { allowPrivateNetwork: true } });
 
     const json = WebMCPValidator.generateReport(report, 'json');
     expect(JSON.parse(json).url).toBe(report.url);
@@ -75,7 +75,7 @@ describe('WebMCPValidator SDK (Programmatic API)', () => {
   });
 
   it('persists reports directly to file via SDK saveReport()', async () => {
-    const report = await WebMCPValidator.audit(server.getUrl('/perfect'));
+    const report = await WebMCPValidator.audit(server.getUrl('/perfect'), { scanner: { allowPrivateNetwork: true } });
     const outPath = path.join(tempDir, 'sdk-report.html');
 
     await WebMCPValidator.saveReport(report, outPath);
@@ -90,13 +90,14 @@ describe('WebMCPValidator SDK (Programmatic API)', () => {
 
   describe('Day 10 Batch Scanning & Sitemap SDK APIs', () => {
     it('crawls sitemaps via WebMCPValidator.crawlSitemap()', async () => {
-      const urls = await WebMCPValidator.crawlSitemap(server.getUrl('/sitemap.xml'));
+      const urls = await WebMCPValidator.crawlSitemap(server.getUrl('/sitemap.xml'), { allowPrivateNetwork: true });
       expect(urls.length).toBeGreaterThan(0);
       expect(urls).toContain(server.getUrl('/perfect'));
     });
 
     it('runs batch audits via WebMCPValidator.batchAudit()', async () => {
       const result = await WebMCPValidator.batchAudit({
+        scannerOptions: { allowPrivateNetwork: true },
         urls: [server.getUrl('/perfect'), server.getUrl('/declarative')],
         concurrency: 2,
       });
@@ -109,6 +110,7 @@ describe('WebMCPValidator SDK (Programmatic API)', () => {
 
     it('generates and saves batch reports via SDK', async () => {
       const result = await WebMCPValidator.batchAudit({
+        scannerOptions: { allowPrivateNetwork: true },
         urls: [server.getUrl('/perfect')],
       });
 

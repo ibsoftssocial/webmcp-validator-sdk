@@ -36,17 +36,25 @@ jobs:
       - name: Run Test Suite
         run: npm test
 
-      - name: Publish @webmcp-validator/core
-        run: npm publish --workspace=@webmcp-validator/core --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Check Tag Matches Package Version
+        if: github.ref_type == 'tag'
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package version $version"
+            exit 1
+          fi
 
-      - name: Publish webmcp-validator-sdk
-        run: npm publish --workspace=webmcp-validator-sdk --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-      - name: Publish webmcp-validator-cli
-        run: npm publish --workspace=webmcp-validator-cli --access public --provenance
+      # Packages already on npm at this version are skipped, so a partly failed release can be re-run
+      - name: Publish Packages
+        run: |
+          for package in @webmcp-validator/core webmcp-validator-sdk webmcp-validator-cli; do
+            version="$(node -p "require('./package.json').version")"
+            if [ "$(npm view "$package@$version" version 2>/dev/null)" = "$version" ]; then
+              echo "$package@$version is already published, skipping"
+            else
+              npm publish --workspace="$package" --access public --provenance
+            fi
+          done
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

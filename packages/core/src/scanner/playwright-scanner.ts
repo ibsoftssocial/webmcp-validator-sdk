@@ -1,4 +1,6 @@
 import { chromium, Browser, BrowserContext, Page } from 'playwright';
+import { BlockedAddressError, createGuardedFetch, NetworkGuard, PRIVATE_ADDRESS_MESSAGE } from '../net/index.js';
+import { GuardProxy, startGuardProxy } from '../net/guard-proxy.js';
 import { ScanTargetOptions, WebMCPDetectionResult, DiscoveredTool } from '../types/index.js';
 import { evaluatePageWebMCP, normalizeDiscoveredTools } from './page-evaluator.js';
 import { runMultiSourceDiscovery } from '../discovery/index.js';
@@ -8,6 +10,9 @@ import {
   injectStealthScripts,
   normalizeCookies,
   setupResourceInterception,
+  splitCookieHeader,
+  sendHeadersToOriginOnly,
+  isTrustedOrigin,
 } from './hardening.js';
 
 export interface ScannerConfig {
@@ -21,6 +26,8 @@ export interface ScannerConfig {
   persistentBrowser?: boolean;
   /** Default wait time in milliseconds for SPA hydration (default: 1000) */
   defaultHydrationWaitMs?: number;
+  /** Allow localhost and private address targets in every scan (default: false) */
+  allowPrivateNetwork?: boolean;
 }
 
 export class PlaywrightScanner {
@@ -35,6 +42,7 @@ export class PlaywrightScanner {
       executablePath: config.executablePath ?? '',
       persistentBrowser: config.persistentBrowser ?? true,
       defaultHydrationWaitMs: config.defaultHydrationWaitMs ?? 3000,
+      allowPrivateNetwork: config.allowPrivateNetwork ?? false,
     };
   }
 
@@ -52,6 +60,8 @@ export class PlaywrightScanner {
 
     const launchOptions: any = {
       headless: this.config.headless,
+      // WebRTC opens its own sockets, which would bypass the guard proxy and reach private addresses
+      args: ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--webrtc-ip-handling-policy=disable_non_proxied_udp'],
     };
 
     if (this.config.executablePath) {
@@ -87,9 +97,15 @@ export class PlaywrightScanner {
     let httpStatus: number | undefined;
     let finalUrl = options.url;
     let redirectChain: string[] = [];
+    let proxy: GuardProxy | null = null;
+    let navigationUrl = options.url;
 
     try {
+      const guard = await NetworkGuard.forTarget(options.url, {
+        allowPrivateNetwork: options.allowPrivateNetwork ?? this.config.allowPrivateNetwork,
+      });
       const browser = await this.getBrowser();
+      proxy = await startGuardProxy(guard);
 
       // Resolve device configuration (viewport, touch, scale factor, user agent)
       const deviceConfig = resolveDeviceConfig({
@@ -101,10 +117,7 @@ export class PlaywrightScanner {
       // Prepare anti-bot stealth client hints unless stealth is explicitly disabled
       const stealthEnabled = options.stealth !== false;
       const stealthHeaders = stealthEnabled ? getStealthHeaders(deviceConfig.isMobile) : {};
-      const extraHTTPHeaders = {
-        ...stealthHeaders,
-        ...(options.headers || {}),
-      };
+      const { cookie, headers: customHeaders } = splitCookieHeader(options.headers);
 
       // Configure context with custom headers, device emulation, SSL bypass
       context = await browser.newContext({
@@ -114,12 +127,14 @@ export class PlaywrightScanner {
         deviceScaleFactor: deviceConfig.deviceScaleFactor,
         hasTouch: deviceConfig.hasTouch,
         isMobile: deviceConfig.isMobile,
-        extraHTTPHeaders,
+        extraHTTPHeaders: stealthHeaders,
+        proxy: { server: proxy.server },
       });
 
       // Inject custom session cookies if provided
-      if (options.cookies) {
-        const normalized = normalizeCookies(options.cookies, options.url);
+      for (const cookies of [cookie, options.cookies]) {
+        if (!cookies) continue;
+        const normalized = normalizeCookies(cookies, options.url);
         if (normalized.length > 0) {
           await context.addCookies(normalized as any);
         }
@@ -137,27 +152,40 @@ export class PlaywrightScanner {
 
         win.__webmcp_site_invoked_registration = false;
         win.__webmcp_bridge_injected = true;
+        const repeated: Record<string, number> = Object.create(null);
+        win.__webmcp_repeated_registrations = repeated;
 
-        const bridge = {
-          registerTool(tool: any) {
-            win.__webmcp_site_invoked_registration = true;
-            if (tool && tool.name) {
+        // Sites may register the same tool on both navigator and document for compatibility, so
+        // repeats are counted per object while the tools themselves are shared.
+        const createBridge = () => {
+          const registeredHere = new Set();
+          const bridge = {
+            registerTool(tool: any, options?: any) {
+              win.__webmcp_site_invoked_registration = true;
+              if (!tool || !tool.name) return;
+              if (registeredHere.has(tool.name)) {
+                repeated[tool.name] = (repeated[tool.name] || 0) + 1;
+              }
+              registeredHere.add(tool.name);
               globalTools.set(tool.name, tool);
-            }
-          },
-          unregisterTool(name: string) {
-            globalTools.delete(name);
-          },
-          getRegisteredTools() {
-            return Array.from(globalTools.values());
-          },
+              options?.signal?.addEventListener?.('abort', () => bridge.unregisterTool(tool.name));
+            },
+            unregisterTool(name: string) {
+              registeredHere.delete(name);
+              globalTools.delete(name);
+            },
+            getRegisteredTools() {
+              return Array.from(globalTools.values());
+            },
+          };
+          return bridge;
         };
 
         try {
           const doc = typeof document !== 'undefined' ? (document as any) : null;
           if (doc && !doc.modelContext) {
             Object.defineProperty(doc, 'modelContext', {
-              value: bridge,
+              value: createBridge(),
               writable: true,
               configurable: true,
             });
@@ -168,7 +196,7 @@ export class PlaywrightScanner {
           const nav = typeof navigator !== 'undefined' ? (navigator as any) : null;
           if (nav && !nav.modelContext) {
             Object.defineProperty(nav, 'modelContext', {
-              value: bridge,
+              value: createBridge(),
               writable: true,
               configurable: true,
             });
@@ -178,6 +206,14 @@ export class PlaywrightScanner {
 
       page = await context.newPage();
       page.setDefaultTimeout(timeoutMs);
+      page.on('request', (request) => {
+        if (request.isNavigationRequest() && request.frame() === page?.mainFrame()) {
+          navigationUrl = request.url();
+        }
+      });
+
+      // Custom headers often carry credentials, so they go to the target's own origin only
+      await sendHeadersToOriginOnly(page, options.url, customHeaders);
 
       // Setup resource interception to abort heavy media / fonts if configured
       if (options.blockMedia || (options.blockedResourceTypes && options.blockedResourceTypes.length > 0)) {
@@ -268,7 +304,7 @@ export class PlaywrightScanner {
 
       hasNavigatorModelContext = evalResult.hasNavigatorModelContext;
       if (evalResult.rawTools.length > 0) {
-        tools = normalizeDiscoveredTools(evalResult.rawTools, finalUrl || options.url);
+        tools = normalizeDiscoveredTools(evalResult.rawTools, finalUrl || options.url, scanErrors);
       }
 
       // Execute Multi-Source Discovery: Declarative tags, MCP Manifests, and Agent Directives
@@ -276,13 +312,25 @@ export class PlaywrightScanner {
         pageUrl: finalUrl || options.url,
         inPageDeclarative: evalResult?.declarative,
         imperativeTools: tools,
+        repeatedRegistrations: evalResult.repeatedRegistrations,
         probeWellKnown: options.probeWellKnown,
         timeoutMs: Math.min(timeoutMs, 5000),
+        fetchFn: createGuardedFetch(guard),
       });
 
       tools = multiSource.tools;
       if (multiSource.errors.length > 0) {
         scanErrors.push(...multiSource.errors);
+      }
+      if (Object.keys(customHeaders).length > 0 && !isTrustedOrigin(finalUrl, options.url)) {
+        scanErrors.push(
+          `Custom headers were not sent to ${new URL(finalUrl).origin} because the page redirected there from a different origin. Scan that URL directly to send them.`
+        );
+      }
+      if (proxy.blockedHosts.size > 0) {
+        scanErrors.push(
+          `Blocked page requests to private or reserved addresses: ${[...proxy.blockedHosts].join(', ')}`
+        );
       }
 
       return {
@@ -297,6 +345,7 @@ export class PlaywrightScanner {
         hasLlmsTxt: multiSource.hasLlmsTxt,
         llmsTxtContent: multiSource.llmsTxtContent,
         tools: multiSource.tools,
+        duplicateTools: multiSource.duplicateTools,
         declarativeMetadata: multiSource.declarativeMetadata,
         manifestDetails: multiSource.manifestDetails,
         agentDirectives: multiSource.agentDirectives,
@@ -314,8 +363,15 @@ export class PlaywrightScanner {
         scanErrors,
       };
     } catch (err: any) {
-      const errorMessage = err instanceof Error ? err.message : String(err);
-      scanErrors.push(`Scanner error on ${options.url}: ${errorMessage}`);
+      const errorMessage = describeScanError(err, proxy, navigationUrl);
+      if (err instanceof BlockedAddressError || errorMessage === PRIVATE_ADDRESS_MESSAGE) {
+        scanErrors.push(`Scan failed: ${errorMessage}`);
+        if (navigationUrl !== options.url && proxy?.blockedHosts.size) {
+          scanErrors.push(`${options.url} redirected to ${navigationUrl}`);
+        }
+      } else {
+        scanErrors.push(`Scanner error on ${options.url}: ${errorMessage}`);
+      }
 
       return {
         url: options.url,
@@ -326,6 +382,7 @@ export class PlaywrightScanner {
         declarativeDetected: false,
         hasLlmsTxt: false,
         tools: [],
+        scanFailed: true,
         httpStatus,
         finalUrl,
         redirectChain,
@@ -338,6 +395,7 @@ export class PlaywrightScanner {
       if (context) {
         await context.close().catch(() => {});
       }
+      await proxy?.close();
       if (!this.config.persistentBrowser && this.browser) {
         await this.close();
       }
@@ -356,11 +414,31 @@ export class PlaywrightScanner {
   }
 }
 
+/** Explains a failed scan, preferring the real connection error over the browser's generic one */
+function describeScanError(err: unknown, proxy: GuardProxy | null, navigationUrl: string): string {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/Executable doesn't exist|browserType\.launch/.test(message)) {
+    return `Could not start Chromium. Install it with "npx playwright install --with-deps chromium". (${message.split('\n')[0]})`;
+  }
+  if (proxy && message.includes('net::ERR_')) {
+    const { hostname, port, protocol } = new URL(navigationUrl);
+    const reason = proxy.failures.get(`${hostname}:${port || (protocol === 'https:' ? 443 : 80)}`);
+    if (reason) return reason;
+  }
+  return message;
+}
+
 /**
  * Convenience function to scan a single URL using a one-off scanner instance
  */
 export async function scanUrl(target: string | ScanTargetOptions, config?: ScannerConfig): Promise<WebMCPDetectionResult> {
-  const scanner = new PlaywrightScanner({ ...config, persistentBrowser: false });
+  const options: Partial<ScanTargetOptions> = typeof target === 'string' ? {} : target;
+  const scanner = new PlaywrightScanner({
+    headless: options.headless,
+    executablePath: options.executablePath,
+    ...config,
+    persistentBrowser: false,
+  });
   try {
     return await scanner.scan(target);
   } finally {

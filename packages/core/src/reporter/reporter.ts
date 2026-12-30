@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { ReportFormat, ReporterOptions, WebMCPReadinessReport, BatchAuditResult } from '../types/index.js';
+import { ReportFormat, ReportFormatSchema, ReporterOptions, WebMCPReadinessReport, BatchAuditResult } from '../types/index.js';
 import { renderJsonReport } from './json-reporter.js';
 import { renderMarkdownReport } from './markdown-reporter.js';
 import { renderHtmlReport } from './html-reporter.js';
@@ -15,6 +15,21 @@ import {
   renderBatchJunitReport,
   renderBatchHtmlReport,
 } from './batch-reporter.js';
+
+const FORMAT_ALIASES: Record<string, ReportFormat> = {
+  md: 'markdown',
+  htm: 'html',
+  xml: 'junit',
+  text: 'pretty',
+};
+
+/**
+ * Resolves a format name or alias ("md", "xml") to a report format, or undefined if it is unknown
+ */
+export function normalizeReportFormat(format: string): ReportFormat | undefined {
+  const name = format.trim().toLowerCase();
+  return FORMAT_ALIASES[name] ?? ReportFormatSchema.safeParse(name).data;
+}
 
 /**
  * Infers report format from a file path extension
@@ -47,7 +62,7 @@ export function generateReport(
   format: ReportFormat = 'json',
   options?: ReporterOptions
 ): string {
-  switch (format) {
+  switch (normalizeReportFormat(format)) {
     case 'json':
       return renderJsonReport(report, options);
     case 'markdown':
@@ -92,7 +107,7 @@ export function generateBatchReport(
   format: ReportFormat = 'pretty',
   options?: ReporterOptions
 ): string {
-  switch (format) {
+  switch (normalizeReportFormat(format)) {
     case 'json':
       return renderBatchJsonReport(result, options);
     case 'markdown':

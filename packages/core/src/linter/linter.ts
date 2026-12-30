@@ -14,6 +14,20 @@ const SEVERITY_LEVELS: Record<FindingSeverity, number> = {
   error: 3,
 };
 
+/** Lint result for a page whose rules were not run */
+export function skippedLintResult(url: string): LintResult {
+  return {
+    url,
+    findings: [],
+    errorCount: 0,
+    warningCount: 0,
+    infoCount: 0,
+    rulesExecuted: 0,
+    durationMs: 0,
+    skipped: true,
+  };
+}
+
 /**
  * Core WebMCP Linter engine that executes rules and audits discovered tools.
  */
@@ -30,6 +44,11 @@ export class WebMCPLinter {
   async lint(detection: WebMCPDetectionResult, options: LinterOptions = {}): Promise<LintResult> {
     const startTime = Date.now();
     const findings: RuleFinding[] = [];
+
+    // A page that never loaded has nothing to lint, and findings about it would be false
+    if (detection.scanFailed) {
+      return skippedLintResult(detection.url);
+    }
 
     // Filter rules from the registry
     let rules = this.registry.getEnabledRules();

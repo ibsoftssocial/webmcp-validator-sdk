@@ -47,6 +47,8 @@ export interface BatchAuditResult {
   averageScore: number;
   overallGrade: GradeRating;
   passed: boolean;
+  /** Site-wide average required to pass, when a threshold was set */
+  passingScore?: number;
   /** Individual page audit reports */
   reports: WebMCPReadinessReport[];
   /** Errors encountered during scans */

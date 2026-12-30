@@ -12,6 +12,7 @@ import {
   WebMCPReadinessReport,
   WebMCPReadinessReportSchema,
   CATEGORY_WEIGHTS,
+  sanitizeToolDefinition,
 } from '../index.js';
 import { getDefaultRegistry } from '../linter/default-registry.js';
 
@@ -81,6 +82,22 @@ export function mapRuleCategoryToReadinessCategory(ruleCategory: FindingCategory
  * Evaluates the specific checklist items for a readiness category
  */
 export function evaluateCategoryChecklist(
+  category: FindingCategory,
+  detection: WebMCPDetectionResult
+): ChecklistItem[] {
+  const checklist = buildCategoryChecklist(category, detection);
+  if (!detection.scanFailed) return checklist;
+
+  // Nothing was measured, so checks that pass by default must not earn points
+  return checklist.map((item) => ({
+    ...item,
+    passed: false,
+    points: 0,
+    details: 'Not checked: the page could not be loaded',
+  }));
+}
+
+function buildCategoryChecklist(
   category: FindingCategory,
   detection: WebMCPDetectionResult
 ): ChecklistItem[] {
@@ -421,7 +438,7 @@ export function calculateReadinessScore(
   // Overall score clamped between 0 and 100 and rounded to nearest integer
   const overallScore = Math.max(0, Math.min(100, Math.round(totalWeightedScore)));
   const grade = calculateGrade(overallScore);
-  const passed = overallScore >= passingScore;
+  const passed = !detection.scanFailed && overallScore >= passingScore;
 
   // Add backward-compatible aliases for legacy category access
   const legacyAliases: [FindingCategory, FindingCategory][] = [
@@ -443,9 +460,9 @@ export function calculateReadinessScore(
     }
   }
 
-  const countableTools = detection.tools.filter(
-    (t) => t.source === 'imperative' || t.source === 'declarative'
-  );
+  const countableTools = detection.tools
+    .filter((t) => t.source === 'imperative' || t.source === 'declarative')
+    .map((t) => ({ ...t, ...sanitizeToolDefinition(t).tool }));
 
   const report: WebMCPReadinessReport = {
     url: detection.url,
@@ -453,6 +470,9 @@ export function calculateReadinessScore(
     overallScore,
     grade,
     passed,
+    passingScore,
+    ...(detection.scanFailed ? { scanFailed: true } : {}),
+    scanErrors: detection.scanErrors,
     categories: categoriesMap,
     tools: countableTools,
     toolCount: countableTools.length,
@@ -464,6 +484,7 @@ export function calculateReadinessScore(
       infoCount: lint.infoCount,
       hasNavigatorModelContext: detection.hasNavigatorModelContext,
       hasLlmsTxt: detection.hasLlmsTxt,
+      ...(lint.skipped ? { lintSkipped: true } : {}),
     },
   };
 

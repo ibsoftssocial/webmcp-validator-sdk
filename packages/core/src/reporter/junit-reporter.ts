@@ -1,7 +1,9 @@
 import { WebMCPReadinessReport, ReporterOptions } from '../types/index.js';
 
-function escapeXml(str: string): string {
+export function escapeXml(str: string): string {
   return str
+    // Control characters are not allowed in XML 1.0, even escaped
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -17,6 +19,27 @@ export function renderJunitReport(
   report: WebMCPReadinessReport,
   _options?: ReporterOptions
 ): string {
+  const { xml, tests, failures, errors, time } = renderJunitSuites(report);
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    `<testsuites name="WebMCP AI Readiness Audit" tests="${tests}" failures="${failures}" errors="${errors}" time="${time}">`,
+    xml,
+    '</testsuites>',
+    '',
+  ].join('\n');
+}
+
+/**
+ * Renders the test suites for one page. `label` tells pages apart in a combined document.
+ */
+export function renderJunitSuites(
+  report: WebMCPReadinessReport,
+  label?: string
+): { xml: string; tests: number; failures: number; errors: number; time: string } {
+  const property = label
+    ? `    <properties><property name="url" value="${escapeXml(label)}" /></properties>`
+    : undefined;
+  const nameSuffix = label ? ` (${label})` : '';
   const categories = Object.entries(report.categories);
   const totalFindings = report.findings.length;
   const linterErrors = report.summary.errorCount;
@@ -31,15 +54,11 @@ export function renderJunitReport(
   const durationSeconds = (report.summary && (report as any).durationMs ? (report as any).durationMs / 1000 : 0.5).toFixed(3);
 
   const xmlLines: string[] = [];
-  xmlLines.push('<?xml version="1.0" encoding="UTF-8"?>');
-  xmlLines.push(
-    `<testsuites name="WebMCP AI Readiness Audit" tests="${totalTests}" failures="${totalFailures}" errors="${totalErrors}" time="${durationSeconds}">`
-  );
-
   // 1. Category Readiness Test Suite
   xmlLines.push(
     `  <testsuite name="webmcp.readiness.categories" tests="${categories.length}" failures="${failedCategories}" errors="0" time="${durationSeconds}" timestamp="${new Date(report.timestamp).toISOString()}">`
   );
+  if (property) xmlLines.push(property);
 
   for (const [catName, cat] of categories) {
     const title = cat.title || catName;
@@ -48,7 +67,7 @@ export function renderJunitReport(
 
     if (isPassing) {
       xmlLines.push(
-        `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(title)}" time="0.050" />`
+        `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(title + nameSuffix)}" time="0.050" />`
       );
     } else {
       const failedItems = (cat.checklist || [])
@@ -60,7 +79,7 @@ export function renderJunitReport(
       const weightVal = cat.weight || 25;
       const failureMessage = `Category score ${cat.score}/100 (${weighted.toFixed(1)}/${weightVal} pts) is below 80% passing threshold`;
       xmlLines.push(
-        `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(title)}" time="0.050">`
+        `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(title + nameSuffix)}" time="0.050">`
       );
       xmlLines.push(
         `      <failure message="${escapeXml(failureMessage)}" type="ThresholdFailure">`
@@ -78,8 +97,11 @@ export function renderJunitReport(
   xmlLines.push(
     `  <testsuite name="webmcp.linter.rules" tests="${linterTestsCount}" failures="${linterWarnings}" errors="${linterErrors}" time="0.050" timestamp="${new Date(report.timestamp).toISOString()}">`
   );
+  if (property) xmlLines.push(property);
 
-  if (totalFindings === 0) {
+  if (report.summary.lintSkipped) {
+    xmlLines.push('    <testcase classname="webmcp.linter" name="Linter rules were not run" time="0.000"><skipped /></testcase>');
+  } else if (totalFindings === 0) {
     xmlLines.push(
       '    <testcase classname="webmcp.linter" name="All Security & Best-Practice Rules Passed" time="0.010" />'
     );
@@ -90,7 +112,7 @@ export function renderJunitReport(
 
       if (f.severity === 'error') {
         xmlLines.push(
-          `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(testName)}" time="0.010">`
+          `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(testName + nameSuffix)}" time="0.010">`
         );
         xmlLines.push(
           `      <error message="${escapeXml(f.message)}" type="${escapeXml(f.ruleId)}">`
@@ -102,7 +124,7 @@ export function renderJunitReport(
         xmlLines.push('    </testcase>');
       } else if (f.severity === 'warning') {
         xmlLines.push(
-          `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(testName)}" time="0.010">`
+          `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(testName + nameSuffix)}" time="0.010">`
         );
         xmlLines.push(
           `      <failure message="${escapeXml(f.message)}" type="${escapeXml(f.ruleId)}">`
@@ -114,7 +136,7 @@ export function renderJunitReport(
         xmlLines.push('    </testcase>');
       } else {
         xmlLines.push(
-          `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(testName)}" time="0.010">`
+          `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(testName + nameSuffix)}" time="0.010">`
         );
         xmlLines.push(`      <system-out>${escapeXml(`[INFO] ${f.message}`)}</system-out>`);
         xmlLines.push('    </testcase>');
@@ -123,8 +145,12 @@ export function renderJunitReport(
   }
 
   xmlLines.push('  </testsuite>');
-  xmlLines.push('</testsuites>');
-  xmlLines.push('');
 
-  return xmlLines.join('\n');
+  return {
+    xml: xmlLines.join('\n'),
+    tests: totalTests,
+    failures: totalFailures,
+    errors: totalErrors,
+    time: durationSeconds,
+  };
 }

@@ -1,4 +1,6 @@
 import { ReporterOptions, WebMCPReadinessReport } from '../types/index.js';
+import { DEFAULT_PASSING_SCORE } from '../constants/index.js';
+import { codeSpan, escapeMarkdown } from './markdown-escape.js';
 
 function formatCategoryName(name: string): string {
   return name
@@ -17,16 +19,22 @@ export function renderMarkdownReport(
   const title = options?.title ?? 'WebMCP AI Readiness Audit Report';
   const includeSchemas = options?.includeSchemas !== false;
   const dateStr = new Date(report.timestamp).toUTCString();
+  const passingScore = report.passingScore ?? DEFAULT_PASSING_SCORE;
 
   const lines: string[] = [];
 
   // Header & Title
   lines.push(`# ${title}`);
   lines.push('');
-  lines.push(`**Target URL:** \`${report.url}\`  `);
+  lines.push(`**Target URL:** ${codeSpan(report.url)}  `);
   lines.push(`**Audit Date:** ${dateStr}  `);
   lines.push(`**Overall Score:** **${report.overallScore}/100** (Grade: **${report.grade}**) — **${report.passed ? 'PASSED ✅' : 'FAILED ❌'}**`);
   lines.push('');
+
+  if (report.scanFailed) {
+    lines.push(`> ❌ **The page could not be loaded, so nothing was scored.** ${escapeMarkdown((report.scanErrors ?? []).join('; '))}`);
+    lines.push('');
+  }
 
   // Summary Metrics
   lines.push('## Executive Summary');
@@ -35,7 +43,7 @@ export function renderMarkdownReport(
   lines.push('| :--- | :--- |');
   lines.push(`| **Overall Readiness Score** | **${report.overallScore} / 100** |`);
   lines.push(`| **Letter Grade** | **${report.grade}** |`);
-  lines.push(`| **Pass Status** | ${report.passed ? '✅ Passed (Score ≥ 80)' : '❌ Failed (Score < 80)'} |`);
+  lines.push(`| **Pass Status** | ${report.passed ? `✅ Passed (Score ≥ ${passingScore})` : report.scanFailed ? '❌ Failed (page could not be loaded)' : `❌ Failed (Score < ${passingScore})`} |`);
   lines.push(`| **Total Discovered Tools** | ${report.toolCount} |`);
   lines.push(`| **Total Linter Findings** | ${report.summary.totalFindings} (${report.summary.errorCount} Errors, ${report.summary.warningCount} Warnings, ${report.summary.infoCount} Info) |`);
   lines.push(`| **Browser \`navigator.modelContext\`** | ${report.summary.hasNavigatorModelContext ? '✅ Detected' : '❌ Not Found'} |`);
@@ -73,7 +81,7 @@ export function renderMarkdownReport(
         for (const item of cat.checklist) {
           const statusBadge = item.passed ? '✅ Passed' : '❌ Failed';
           const points = `${item.points} / ${item.maxPoints}`;
-          const details = item.details || '—';
+          const details = item.details ? escapeMarkdown(item.details) : '—';
           lines.push(`| &nbsp;&nbsp;↳ ${item.name} | ${statusBadge} | ${points} | ${details} |`);
         }
       }
@@ -93,8 +101,8 @@ export function renderMarkdownReport(
     for (const tool of report.tools) {
       const readOnly = tool.annotations?.readOnlyHint ? '✅' : '—';
       const confirm = (tool.annotations?.consequentialHint || tool.annotations?.confirmationHint) ? '⚠️ Required' : '—';
-      const desc = (tool.description || '*No description*').replace(/\n+/g, ' ');
-      lines.push(`| \`${tool.name}\` | \`${tool.source}\` | ${readOnly} | ${confirm} | ${desc} |`);
+      const desc = tool.description ? escapeMarkdown(tool.description) : '*No description*';
+      lines.push(`| ${codeSpan(tool.name)} | \`${tool.source}\` | ${readOnly} | ${confirm} | ${desc} |`);
     }
     lines.push('');
 
@@ -104,7 +112,7 @@ export function renderMarkdownReport(
       lines.push('');
       for (const tool of report.tools) {
         lines.push(`<details>`);
-        lines.push(`<summary><b><code>${tool.name}</code></b> Input Schema (JSON)</summary>`);
+        lines.push(`<summary><b><code>${escapeMarkdown(tool.name)}</code></b> Input Schema (JSON)</summary>`);
         lines.push('');
         lines.push('```json');
         lines.push(JSON.stringify(tool.inputSchema, null, 2));
@@ -118,7 +126,10 @@ export function renderMarkdownReport(
   // Linter Audit Findings
   lines.push('## Linter Audit Findings');
   lines.push('');
-  if (report.findings.length === 0) {
+  if (report.summary.lintSkipped) {
+    lines.push('> ℹ️ *Linter rules were not run.*');
+    lines.push('');
+  } else if (report.findings.length === 0) {
     lines.push('> ✅ *Zero findings! All evaluated WebMCP rules and best practices passed.*');
     lines.push('');
   } else {
@@ -131,10 +142,10 @@ export function renderMarkdownReport(
           : f.severity === 'warning'
           ? '🟡 **WARN**'
           : '🔵 **INFO**';
-      const target = f.toolName ? `\`${f.toolName}\`` : '*(page)*';
-      let msg = f.message;
+      const target = f.toolName ? codeSpan(f.toolName) : '*(page)*';
+      let msg = escapeMarkdown(f.message);
       if (f.suggestion) {
-        msg += `<br>↳ *Fix:* ${f.suggestion}`;
+        msg += `<br>↳ *Fix:* ${escapeMarkdown(f.suggestion)}`;
       }
       lines.push(`| ${badge} | \`${f.ruleId}\` | ${target} | ${msg} |`);
     }

@@ -224,7 +224,9 @@ describe('Batch Reporter', () => {
   it('renders multi-testsuite JUnit XML document', () => {
     const junitXml = renderBatchJunitReport(mockBatchResult);
     expect(junitXml).toContain('<?xml version="1.0" encoding="UTF-8"?>');
-    expect(junitXml).toContain('<testsuites name="WebMCP Site-Wide Batch Audit" tests="2"');
+    // The total counts test cases, not pages
+    const testCases = junitXml.match(/<testcase /g)!.length;
+    expect(junitXml).toContain(`<testsuites name="WebMCP Site-Wide Batch Audit" tests="${testCases}"`);
     expect(junitXml).toContain('<testsuite name="webmcp.readiness.categories"');
     expect(junitXml).toContain('<testsuite name="webmcp.linter.rules"');
   });

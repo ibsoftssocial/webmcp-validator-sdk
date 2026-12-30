@@ -71,6 +71,8 @@ Where the category weights sum exactly to 100:
 
 The default passing threshold for CI/CD pipelines is **80 (Grade B)**.
 
+A page that cannot be loaded scores **0** and never passes, because nothing on it was measured.
+
 ---
 
 ## ⚙️ Customizing the Scoring Model
@@ -81,14 +83,16 @@ You can override weights and thresholds programmatically:
 import { WebMCPValidator } from 'webmcp-validator-sdk';
 
 const report = await WebMCPValidator.audit('https://example.com', {
-  passingScore: 85, // Require score of 85+ to pass
-  categoryWeights: {
-    'declarative': 35,
-    'imperative': 25,
-    'agent-access': 15,
-    'infrastructure': 15,
-    'discovery-manifest': 5,
-    'chrome-ai': 5,
+  scorer: {
+    passingScore: 85, // Require score of 85+ to pass
+    categoryWeights: {
+      'declarative': 35,
+      'imperative': 25,
+      'agent-access': 15,
+      'infrastructure': 15,
+      'discovery-manifest': 5,
+      'chrome-ai': 5,
+    },
   },
 });
 ```

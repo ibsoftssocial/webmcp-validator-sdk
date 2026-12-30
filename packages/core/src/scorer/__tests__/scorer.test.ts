@@ -303,7 +303,7 @@ describe('WebMCP Scorer Engine (Day 7)', () => {
       const { scanUrl } = await import('../../scanner/playwright-scanner.js');
       const { lintWebMCP } = await import('../../linter/linter.js');
 
-      const detection = await scanUrl(server.getUrl('/perfect'));
+      const detection = await scanUrl(server.getUrl('/perfect'), { allowPrivateNetwork: true });
       const lint = await lintWebMCP(detection);
       const report = calculateReadinessScore(detection, lint);
 
@@ -318,7 +318,7 @@ describe('WebMCP Scorer Engine (Day 7)', () => {
       const { scanUrl } = await import('../../scanner/playwright-scanner.js');
       const { lintWebMCP } = await import('../../linter/linter.js');
 
-      const detection = await scanUrl(server.getUrl('/malformed'));
+      const detection = await scanUrl(server.getUrl('/malformed'), { allowPrivateNetwork: true });
       const lint = await lintWebMCP(detection);
       const report = calculateReadinessScore(detection, lint);
 
@@ -332,7 +332,7 @@ describe('WebMCP Scorer Engine (Day 7)', () => {
       const { scanUrl } = await import('../../scanner/playwright-scanner.js');
       const { lintWebMCP } = await import('../../linter/linter.js');
 
-      const detection = await scanUrl(server.getUrl('/legacy'));
+      const detection = await scanUrl(server.getUrl('/legacy'), { allowPrivateNetwork: true });
       const lint = await lintWebMCP(detection);
       const report = calculateReadinessScore(detection, lint);
 

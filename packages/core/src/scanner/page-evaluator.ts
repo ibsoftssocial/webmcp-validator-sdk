@@ -1,4 +1,4 @@
-import { DiscoveredTool } from '../types/index.js';
+import { DiscoveredTool, sanitizeToolDefinition } from '../types/index.js';
 
 export interface PageEvaluationData {
   hasNavigatorModelContext: boolean;
@@ -12,6 +12,8 @@ export interface PageEvaluationData {
   hasAgentInvokedOrHumanInLoop: boolean;
   metaRobotsBlocking: boolean;
   rawTools: any[];
+  /** Extra registerTool() calls per tool name, beyond the first */
+  repeatedRegistrations: Record<string, number>;
   declarative: {
     webmcpVersion?: string;
     manifestLinks: string[];
@@ -318,6 +320,7 @@ export function evaluatePageWebMCP(): PageEvaluationData {
     hasAgentInvokedOrHumanInLoop,
     metaRobotsBlocking,
     rawTools: siteActivelyRegistered ? sanitizedTools : [],
+    repeatedRegistrations: { ...(win.__webmcp_repeated_registrations || {}) },
     declarative: {
       webmcpVersion,
       manifestLinks,
@@ -331,16 +334,18 @@ export function evaluatePageWebMCP(): PageEvaluationData {
 /**
  * Normalizes raw extracted tools into canonical DiscoveredTool structures
  */
-export function normalizeDiscoveredTools(rawTools: any[], pageUrl: string): DiscoveredTool[] {
+export function normalizeDiscoveredTools(
+  rawTools: any[],
+  pageUrl: string,
+  problems: string[] = []
+): DiscoveredTool[] {
   const timestamp = Date.now();
 
   return rawTools.map((raw) => {
+    const sanitized = sanitizeToolDefinition(raw);
+    problems.push(...sanitized.problems);
     return {
-      name: raw.name || 'unnamed_tool',
-      description: raw.description || '',
-      inputSchema: raw.inputSchema && typeof raw.inputSchema === 'object' ? raw.inputSchema : { type: 'object' },
-      annotations: raw.annotations,
-      metadata: raw.metadata,
+      ...sanitized.tool,
       source: 'imperative',
       rawSourceUrl: pageUrl,
       discoveredAt: timestamp,

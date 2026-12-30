@@ -8,7 +8,7 @@ export const manifestLinkPresentRule: LintRule = {
   defaultSeverity: 'info',
   penaltyPoints: 4,
   scope: 'page',
-  docsUrl: 'https://github.com/webmachinelearning/webmcp/blob/main/spec/discovery.md#manifest-linking',
+  docsUrl: 'https://github.com/ibsoftssocial/webmcp-validator-sdk/blob/main/docs/rules/DISC-001.md',
 
   validate(context: RuleContext): RuleFinding[] {
     const findings: RuleFinding[] = [];

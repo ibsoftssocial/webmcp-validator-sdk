@@ -39,14 +39,19 @@ webmcp scan https://example.com
 npx webmcp-validator-cli scan https://example.com
 
 # Audit local development server
-npx webmcp-validator-cli scan http://localhost:3000
+npx webmcp-validator-cli scan http://localhost:3000 --allow-private-network
 
 # CI/CD failure gating (exits 1 if score < 80)
-npx webmcp-validator-cli scan http://localhost:3000 --fail-under 80
+npx webmcp-validator-cli scan https://staging.example.com --fail-under 80
 
 # Emulate mobile viewport & user agent
 npx webmcp-validator-cli scan https://example.com --mobile
+
+# Send a header (only the target's own origin receives it)
+npx webmcp-validator-cli scan https://example.com -H "Authorization: Bearer <token>"
 ```
+
+Localhost, private network and other reserved addresses are blocked by default, and the scan fails with `Scan failed: Private or reserved addresses are not allowed`. Add `--allow-private-network` to test your own local site. The option works with `scan` and `batch`.
 
 ### 2. Multi-Page & Sitemap Batch Auditing (`batch`)
 
@@ -94,7 +99,7 @@ npx webmcp-validator-cli batch --sitemap https://example.com/sitemap.xml -o site
 ## 🚦 Exit Codes for CI/CD
 
 - **`0`:** Scan succeeded and AI readiness score satisfies `--fail-under` requirement (or no threshold set).
-- **`1`:** Score is below `--fail-under` threshold, or a fatal network/execution error occurred.
+- **`1`:** Score is below `--fail-under` threshold, an option value is invalid, or a page could not be loaded. A `batch` run exits `1` if any page could not be loaded.
 
 ---
 

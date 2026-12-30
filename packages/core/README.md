@@ -36,12 +36,16 @@ import { PlaywrightScanner } from '@webmcp-validator/core';
 
 const scanner = new PlaywrightScanner({
   headless: true,
-  timeoutMs: 15000,
+  defaultTimeoutMs: 15000,
 });
 
 const detection = await scanner.scan('https://example.com');
 console.log(`Discovered ${detection.tools.length} tool(s)`);
+
+await scanner.close(); // Releases the browser
 ```
+
+Localhost and private or reserved addresses are blocked by default. To test your own local site, pass `allowPrivateNetwork: true` to the scanner.
 
 ### 2. Linting & Readiness Scoring
 
@@ -50,7 +54,7 @@ import { WebMCPLinter, calculateReadinessScore } from '@webmcp-validator/core';
 
 // Run linter across detected tools and page context
 const linter = new WebMCPLinter();
-const lintResult = linter.lint(detection);
+const lintResult = await linter.lint(detection);
 
 // Calculate readiness score and assign grade
 const report = calculateReadinessScore(detection, lintResult, {
@@ -79,7 +83,7 @@ await saveReportToFile(report, './reports/audit.html');
 
 | Submodule | Path | Description |
 |---|---|---|
-| **Scanner** | `src/scanner/` | Headless Playwright scanner with anti-bot resilience, retry backoff, and mobile emulation. |
+| **Scanner** | `src/scanner/` | Headless Playwright scanner with anti-bot resilience, private network protection, and mobile emulation. |
 | **Discovery** | `src/discovery/` | Sitemap parser, multi-source resolution, and `robots.txt` / `llms.txt` crawler checks. |
 | **Linter** | `src/linter/` | Pluggable rule engine and registry with 11 built-in validation rules. |
 | **Scorer** | `src/scorer/` | Weighted readiness calculation, category checklists, and grade resolution. |

@@ -22,6 +22,7 @@ describe('BatchScanner & Browser Pooling (Day 10)', () => {
       urls,
       concurrency: 2,
       failUnder: 70,
+      scannerOptions: { allowPrivateNetwork: true },
       onProgress: (p) => {
         progressUpdates.push({ ...p });
       },
@@ -52,6 +53,7 @@ describe('BatchScanner & Browser Pooling (Day 10)', () => {
       sitemapUrl,
       concurrency: 2,
       limit: 5,
+      scannerOptions: { allowPrivateNetwork: true },
     });
 
     expect(result.totalUrls).toBe(2);
@@ -68,7 +70,7 @@ describe('BatchScanner & Browser Pooling (Day 10)', () => {
     const result = await batchAudit({
       urls: [unreachableUrl, validUrl],
       concurrency: 2,
-      scannerOptions: { timeoutMs: 2000 },
+      scannerOptions: { timeoutMs: 2000, allowPrivateNetwork: true },
     });
 
     expect(result.totalUrls).toBe(2);

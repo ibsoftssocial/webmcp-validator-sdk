@@ -77,7 +77,7 @@ Run audits directly with zero installation via `npx`:
 npx webmcp-validator-cli scan https://example.com
 
 # Audit local development server with CI failure threshold
-npx webmcp-validator-cli scan http://localhost:3000 --fail-under 80
+npx webmcp-validator-cli scan http://localhost:3000 --allow-private-network --fail-under 80
 
 # Export interactive standalone HTML report
 npx webmcp-validator-cli scan https://example.com -o reports/audit.html
@@ -95,8 +95,8 @@ import { WebMCPValidator } from 'webmcp-validator-sdk';
 
 // Single URL Audit
 const report = await WebMCPValidator.audit('https://example.com', {
-  passingScore: 80,
-  timeoutMs: 15000,
+  scanner: { timeoutMs: 15000 },
+  scorer: { passingScore: 80 },
 });
 
 console.log(`Readiness Score: ${report.overallScore}/100 (Grade ${report.grade})`);
@@ -106,13 +106,36 @@ console.log(`Tools Found: ${report.toolCount}`);
 await WebMCPValidator.saveReport(report, './report.html', { format: 'html' });
 
 // Site-Wide Sitemap Audit
-const batchResult = await WebMCPValidator.auditSitemap('https://example.com/sitemap.xml', {
+const batchResult = await WebMCPValidator.batchAudit({
+  sitemapUrl: 'https://example.com/sitemap.xml',
   concurrency: 5,
-  maxUrls: 50,
+  limit: 50,
 });
 
 console.log(`Average Score: ${batchResult.averageScore}/100 (Grade ${batchResult.overallGrade})`);
 ```
+
+### Localhost and private addresses
+
+Localhost, private network and other reserved addresses (such as `192.168.1.1` or the cloud metadata address `169.254.169.254`) are blocked by default, including domains that point to them. The scan fails with:
+
+```
+Scan failed: Private or reserved addresses are not allowed
+```
+
+To test your own local site, allow them for that scan:
+
+```bash
+npx webmcp-validator-cli scan http://localhost:3000 --allow-private-network
+```
+
+```typescript
+const localReport = await WebMCPValidator.audit('http://localhost:3000', {
+  scanner: { allowPrivateNetwork: true },
+});
+```
+
+Never turn this on for URLs that other people submit. A public page can never redirect the scanner to a private address, even with this option on.
 
 ---
 
