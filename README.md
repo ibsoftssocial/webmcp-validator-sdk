@@ -33,7 +33,7 @@ As AI agents and web copilots proliferate, websites must expose structured, secu
 
 1. **Deep Runtime Discovery:** Discovers WebMCP tools exposed across `navigator.modelContext`, declarative HTML `<form>` attributes, `<link rel="model-context">` manifests, `/llms.txt`, and `/robots.txt`.
 2. **Deterministic Linter Engine:** Evaluates tool quality, JSON schema consistency, and safety hints (e.g. human-in-the-loop safeguards for mutating operations).
-3. **Multi-Format Export & Reporting:** Interactive terminal tables, raw JSON, PR Markdown summaries, standalone self-contained HTML dashboards, OASIS SARIF 2.1.0 for GitHub Security scanning, and JUnit XML for CI/CD test runners.
+3. **Multi-Format Export & Reporting:** Interactive terminal tables, raw JSON, PR Markdown summaries, standalone self-contained HTML dashboards, OASIS SARIF 2.1.0, and JUnit XML for CI/CD test runners.
 4. **Site-Wide Batch Auditing:** Concurrently audits hundreds of URLs via XML sitemaps or URL lists.
 
 ---
@@ -70,7 +70,15 @@ npm test
 
 ## 🛠️ CLI Scanner Usage
 
-Run audits directly with zero installation via `npx`:
+The validator needs Chromium, which npm doesn't download for you. Install it once before your first scan:
+
+```bash
+npx playwright install chromium
+```
+
+On Linux servers, Docker and CI, use `npx playwright install --with-deps chromium` instead. If a scan reports `Could not start Chromium` after an upgrade, run the command again.
+
+Then run audits directly via `npx`, without installing the CLI:
 
 ```bash
 # Audit any website for WebMCP readiness
@@ -89,6 +97,11 @@ npx webmcp-validator-cli batch --sitemap https://example.com/sitemap.xml --concu
 ---
 
 ## 💻 Programmatic TypeScript SDK
+
+```bash
+npm install webmcp-validator-sdk
+npx playwright install chromium
+```
 
 ```typescript
 import { WebMCPValidator } from 'webmcp-validator-sdk';
@@ -146,7 +159,7 @@ Never turn this on for URLs that other people submit. A public page can never re
 | [**Developer Guide & SDK/CLI Reference**](./docs/developer-guide.md) | Complete engineering guide for the SDK and CLI with commands, types, and production recipes. |
 | [**Linter Rules Catalog**](./docs/rules/README.md) | Complete registry of all 11 built-in rules with code examples and remediations. |
 | [**Scoring Model & Grading**](./docs/scoring-model.md) | In-depth breakdown of the 6 readiness categories, weights, checklists, and grades. |
-| [**CI/CD Integration Guide**](./docs/ci-cd-integration.md) | Step-by-step guides for GitHub Actions, GitLab CI, SARIF code scanning, and PR gating. |
+| [**CI/CD Integration Guide**](./docs/ci-cd-integration.md) | Step-by-step guides for GitHub Actions, GitLab CI, Bitbucket, saved reports, and PR gating. |
 
 ---
 

@@ -12,9 +12,14 @@ The official TypeScript and Node.js SDK for validating WebMCP implementations, c
 
 ## 🚀 Installation
 
+You need Node.js 20 or later. The validator needs Chromium, which npm doesn't download for you. Install it once before your first scan:
+
 ```bash
 npm install webmcp-validator-sdk
+npx playwright install chromium
 ```
+
+On Linux servers, Docker and CI, use `npx playwright install --with-deps chromium` instead. If a scan reports `Could not start Chromium` after an upgrade, run the command again.
 
 ---
 

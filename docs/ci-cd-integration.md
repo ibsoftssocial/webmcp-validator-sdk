@@ -45,45 +45,45 @@ jobs:
 
 ---
 
-### 2. GitHub Code Scanning (SARIF Security Alerts)
+### 2. Saving an HTML Report
 
-Export findings in OASIS **SARIF 2.1.0** format to surface security warnings directly inside the GitHub **Security -> Code scanning** tab:
+Run the CLI directly and keep the HTML report as a workflow artifact. A Markdown report is added to the job summary automatically:
 
 ```yaml
-name: WebMCP Security Scan
+name: WebMCP Quality Gate
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
 
 jobs:
-  sarif-scan:
+  audit:
     runs-on: ubuntu-latest
-    permissions:
-      security-events: write
 
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
 
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx --yes playwright install --with-deps chromium
 
-      - name: Run WebMCP Scan with SARIF Export
+      - name: Run WebMCP Audit
         run: |
-          npx webmcp-validator-cli scan https://staging.example.com \
-            --format sarif \
-            -o results.sarif \
-            --fail-under 80
+          npx --yes webmcp-validator-cli scan https://staging.example.com \
+            --fail-under 80 \
+            -o webmcp-report.html
 
-      - name: Upload SARIF to GitHub Security Tab
-        uses: github/codeql-action/upload-sarif@v3
+      - name: Save HTML Report
         if: always()
+        uses: actions/upload-artifact@v4
         with:
-          sarif_file: results.sarif
+          name: webmcp-report
+          path: webmcp-report.html
 ```
+
+> **SARIF and GitHub code scanning:** SARIF reports point to web page addresses, not files in your repository, so GitHub's Security tab doesn't accept them. Use `--format sarif` with other tools that read SARIF 2.1.0.
 
 ---
 
@@ -92,6 +92,9 @@ jobs:
 Generate JUnit XML reports to display test runs in GitHub Actions UI summaries:
 
 ```yaml
+- name: Install Chromium
+  run: npx --yes playwright install --with-deps chromium
+
 - name: Run WebMCP Audit (JUnit XML)
   run: |
     npx webmcp-validator-cli scan http://localhost:3000 \

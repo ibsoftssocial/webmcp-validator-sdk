@@ -15,15 +15,20 @@ The core engine powering the WebMCP Validator ecosystem. It provides headless br
 - **Automated WebMCP Discovery & Scanning:** Deep runtime scanning of `navigator.modelContext`, HTML `<form>` declarations, `<link rel="model-context">` manifests, `/llms.txt`, and `/robots.txt`.
 - **Deterministic Linter Engine:** Extensible rule registry with 11 built-in rules auditing tool quality, schema correctness, security annotations, and crawler accessibility.
 - **AI Readiness Scoring Model:** Standardized 100-point scoring model across 6 categories (Declarative, Infrastructure, Agent Access, Imperative, Manifest, Chrome AI) mapped to letter grades (A–F).
-- **Multi-Format Reporting:** Generates console tables, raw JSON, GitHub Flavored Markdown, interactive single-file HTML reports, OASIS SARIF 2.1.0 (for GitHub Code Scanning), and JUnit XML.
+- **Multi-Format Reporting:** Generates console tables, raw JSON, GitHub Flavored Markdown, interactive single-file HTML reports, OASIS SARIF 2.1.0, and JUnit XML.
 
 ---
 
 ## 🚀 Installation
 
+You need Node.js 20 or later. The validator needs Chromium, which npm doesn't download for you. Install it once before your first scan:
+
 ```bash
 npm install @webmcp-validator/core
+npx playwright install chromium
 ```
+
+On Linux servers, Docker and CI, use `npx playwright install --with-deps chromium` instead. If a scan reports `Could not start Chromium` after an upgrade, run the command again.
 
 ---
 

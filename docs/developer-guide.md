@@ -103,7 +103,7 @@ flowchart TD
         Reporters --> Out2["Interactive HTML Dashboard"]
         Reporters --> Out3["Raw JSON Data"]
         Reporters --> Out4["PR Markdown Summary"]
-        Reporters --> Out5["OASIS SARIF 2.1.0 (GitHub CodeQL)"]
+        Reporters --> Out5["OASIS SARIF 2.1.0 "]
         Reporters --> Out6["JUnit XML (CI Test Tabs)"]
     end
 ```
@@ -112,8 +112,17 @@ flowchart TD
 
 ## 3. Quick Start (60 Seconds)
 
+### Install Chromium (Once)
+You need Node.js 20 or later. The validator needs Chromium, which npm doesn't download for you. Install it once before your first scan:
+
+```bash
+npx playwright install chromium
+```
+
+On Linux servers, Docker and CI, use `npx playwright install --with-deps chromium` instead. If a scan reports `Could not start Chromium` after an upgrade, run the command again. In a project that uses the SDK, run it in the project folder after `npm install`.
+
 ### Run with Zero Installation (`npx`)
-Run an instant audit against any public or local website:
+Run an instant audit against any public website:
 
 ```bash
 npx webmcp-validator-cli scan https://webmcpworld.com
@@ -122,6 +131,7 @@ npx webmcp-validator-cli scan https://webmcpworld.com
 ### Install in your Node.js Project (`npm`)
 ```bash
 npm install webmcp-validator-sdk
+npx playwright install chromium
 ```
 
 ```typescript
@@ -148,6 +158,7 @@ npx webmcp-validator-cli scan <url>
 #### Option B: Install Globally
 ```bash
 npm install -g webmcp-validator-cli
+npx playwright install chromium
 ```
 Once installed globally, both `webmcp` and `webmcp-validator` binary aliases are available:
 ```bash
@@ -174,6 +185,9 @@ webmcp scan https://example.com --block-media
 
 # Set custom navigation timeout (in milliseconds)
 webmcp scan https://example.com --timeout 30000
+
+# Wait for network requests to finish, for apps that register tools late
+webmcp scan https://example.com --wait-network-idle
 ```
 
 ---
@@ -230,7 +244,7 @@ Generate self-contained reports in multiple formats using `--format <type>` or b
 # Save standalone interactive HTML report
 webmcp scan https://example.com -o reports/audit.html
 
-# Save OASIS SARIF v2.1.0 for GitHub Security Code Scanning tab
+# Save OASIS SARIF v2.1.0
 webmcp scan https://example.com --format sarif -o results.sarif
 
 # Save JUnit XML for GitLab CI or CircleCI Test Summary tabs
@@ -246,8 +260,10 @@ webmcp scan https://example.com --format json > audit.json
 | `html` | `-o audit.html` | File | Visual stakeholder dashboard |
 | `json` | `--format json` | stdout / File | Automated pipeline processing |
 | `markdown` | `--format markdown` | stdout / File | Pull request descriptions & comments |
-| `sarif` | `--format sarif` | File | GitHub Security Code Scanning alerts |
-| `junit` | `--format junit` | File | CI test runner summary reporting |
+| `sarif` | `--format sarif` | stdout / File | Tools that read SARIF 2.1.0 |
+| `junit` | `--format junit` | stdout / File | CI test runner summary reporting |
+
+Each run saves one report. If you repeat `--format` or `-o`, only the last value is used. SARIF reports point to web page addresses, not files in your repository, so GitHub's Security tab doesn't accept them.
 
 ---
 
@@ -259,6 +275,7 @@ The SDK provides direct TypeScript and Node.js programmatic APIs for custom deve
 
 ```bash
 npm install webmcp-validator-sdk
+npx playwright install chromium
 ```
 
 Ensure your `package.json` specifies `"type": "module"` (ESM), or import in TypeScript:
@@ -563,15 +580,15 @@ jobs:
         run: |
           npx webmcp-validator-cli scan https://staging.example.com \
             --fail-under 80 \
-            --format sarif \
-            -o ./results.sarif
+            -o ./webmcp-report.html
           # A Markdown report is added to the job summary automatically
 
-      - name: Upload Security Alerts to GitHub Security Tab
-        uses: github/codeql-action/upload-sarif@v3
+      - name: Save HTML Report
         if: always()
+        uses: actions/upload-artifact@v4
         with:
-          sarif_file: results.sarif
+          name: webmcp-report
+          path: webmcp-report.html
 ```
 
 ---
@@ -669,6 +686,12 @@ npx webmcp-validator-cli scan <url>
 ```
 If installed globally (`npm install -g webmcp-validator-cli`), both `webmcp` and `webmcp-validator` work directly.
 
+#### Q: Why do I get "Could not start Chromium"?
+**A:** The Chromium build that your Playwright version needs isn't installed. Run:
+```bash
+npx playwright install chromium
+```
+
 #### Q: How do I run audits on headless Linux servers / Docker?
 **A:** Playwright requires system browser dependencies. Run:
 ```bash
@@ -676,10 +699,11 @@ npx playwright install --with-deps chromium
 ```
 
 #### Q: How do I audit client-side Single Page Applications (React, Vue, Next.js)?
-**A:** The validator executes in real headless Chromium and waits for network idle and DOM hydration. If your app loads tools asynchronously, increase the timeout:
+**A:** The validator executes in real headless Chromium and waits a few seconds for tools to register. If your app registers tools after loading data, add `--wait-network-idle`:
 ```bash
-webmcp scan http://localhost:3000 --allow-private-network --timeout 20000
+webmcp scan http://localhost:3000 --allow-private-network --wait-network-idle
 ```
+If tools appear even later, use the SDK with a longer wait, such as `scanner: { hydrationWaitMs: 8000 }`. `--timeout` only controls how long the page may take to load.
 
 #### Q: Can I audit authenticated pages behind logins?
 **A:** Yes. Pass a cookie or header with the CLI (`--cookie "session=..."` or `-H "Authorization: Bearer ..."`), or with the SDK (`scanner: { cookies, headers }`). Headers go only to the origin you scan, not to other sites the page loads from.

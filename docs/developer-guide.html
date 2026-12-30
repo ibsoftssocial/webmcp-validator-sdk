@@ -527,7 +527,19 @@
     <!-- 3. Quickstart -->
     <section id="quickstart">
       <h2>🚀 3. Quick Start (60 Seconds)</h2>
-      <p>Run your first scan immediately without installing any packages:</p>
+      <p>You need Node.js 20 or later. The validator needs Chromium, which npm doesn't download for you. Install it once before your first scan:</p>
+
+      <div class="code-container">
+        <div class="code-header">
+          <span>Terminal</span>
+          <button class="copy-btn" onclick="navigator.clipboard.writeText('npx playwright install chromium')">Copy</button>
+        </div>
+        <pre><code>npx playwright install chromium</code></pre>
+      </div>
+
+      <p>On Linux servers, Docker and CI, use <code>npx playwright install --with-deps chromium</code> instead. If a scan reports <code>Could not start Chromium</code> after an upgrade, run the command again.</p>
+
+      <p>Then run your first scan without installing the CLI:</p>
       
       <div class="code-container">
         <div class="code-header">
@@ -542,9 +554,10 @@
       <div class="code-container">
         <div class="code-header">
           <span>Terminal</span>
-          <button class="copy-btn" onclick="navigator.clipboard.writeText('npm install webmcp-validator-sdk')">Copy</button>
+          <button class="copy-btn" onclick="navigator.clipboard.writeText('npm install webmcp-validator-sdk\nnpx playwright install chromium')">Copy</button>
         </div>
-        <pre><code>npm install webmcp-validator-sdk</code></pre>
+        <pre><code>npm install webmcp-validator-sdk
+npx playwright install chromium</code></pre>
       </div>
 
       <div class="code-container">
@@ -571,9 +584,10 @@ console.log(`Passed: ${report.passed}`);</code></pre>
       <div class="code-container">
         <div class="code-header">
           <span>Terminal</span>
-          <button class="copy-btn" onclick="navigator.clipboard.writeText('npm install -g webmcp-validator-cli')">Copy</button>
+          <button class="copy-btn" onclick="navigator.clipboard.writeText('npm install -g webmcp-validator-cli\nnpx playwright install chromium')">Copy</button>
         </div>
-        <pre><code>npm install -g webmcp-validator-cli</code></pre>
+        <pre><code>npm install -g webmcp-validator-cli
+npx playwright install chromium</code></pre>
       </div>
 
       <h3 id="cli-scan">Single URL Auditing (`scan`)</h3>
@@ -589,7 +603,10 @@ webmcp scan http://localhost:3000 --allow-private-network --mobile
 webmcp scan https://example.com --block-media
 
 # Set custom timeout (milliseconds)
-webmcp scan https://example.com --timeout 30000</code></pre>
+webmcp scan https://example.com --timeout 30000
+
+# Wait for network requests to finish, for apps that register tools late
+webmcp scan https://example.com --wait-network-idle</code></pre>
       </div>
 
       <h3 id="cli-batch">Batch & Sitemap Crawling (`batch`)</h3>
@@ -645,7 +662,7 @@ webmcp batch -f urls.txt -o site-audit.html</code></pre>
               <td><code>sarif</code></td>
               <td><code>-o results.sarif</code></td>
               <td>File</td>
-              <td>GitHub Security Tab / CodeQL code scanning alerts</td>
+              <td>Tools that read SARIF 2.1.0 (not GitHub's Security tab, which needs file paths)</td>
             </tr>
             <tr>
               <td><code>junit</code></td>
@@ -787,12 +804,14 @@ jobs:
         run: |
           npx webmcp-validator-cli scan https://staging.example.com \
             --fail-under 80 \
-            --format sarif -o ./results.sarif
-      - name: Upload Security Alerts
-        uses: github/codeql-action/upload-sarif@v3
+            -o ./webmcp-report.html
+          # A Markdown report is added to the job summary automatically
+      - name: Save HTML Report
         if: always()
+        uses: actions/upload-artifact@v4
         with:
-          sarif_file: results.sarif</code></pre>
+          name: webmcp-report
+          path: webmcp-report.html</code></pre>
       </div>
     </section>
 
@@ -848,7 +867,7 @@ jobs:
       </div>
       <div class="card">
         <strong>Q: How do I scan client-rendered React/Next.js pages?</strong><br>
-        <span style="color: var(--text-secondary); font-size: 14px;">The validator runs full headless Chromium and waits for network idle. If tools register late, increase the timeout using <code>--timeout 20000</code>.</span>
+        <span style="color: var(--text-secondary); font-size: 14px;">The validator runs full headless Chromium and waits a few seconds for tools to register. If tools register after loading data, add <code>--wait-network-idle</code>. <code>--timeout</code> only controls how long the page may take to load.</span>
       </div>
     </section>
 

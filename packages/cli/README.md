@@ -12,7 +12,15 @@ The official command-line interface for the WebMCP Validator ecosystem. Scan loc
 
 ## 🚀 Installation & Execution
 
-Run directly via `npx` without installation:
+You need Node.js 20 or later. The validator needs Chromium, which npm doesn't download for you. Install it once before your first scan:
+
+```bash
+npx playwright install chromium
+```
+
+On Linux servers, Docker and CI, use `npx playwright install --with-deps chromium` instead. If a scan reports `Could not start Chromium` after an upgrade, run the command again.
+
+Run directly via `npx` without installing the CLI:
 
 ```bash
 npx webmcp-validator-cli scan https://example.com
@@ -78,7 +86,7 @@ Export reports in various formats using `--format <type>` or by specifying file 
 | `--format json` | Terminal stdout or file | Programmatic post-processing |
 | `--format markdown` | Terminal stdout or file | Pull Request descriptions & comments |
 | `--format html` | File (`-o report.html`) | Interactive, standalone visual dashboard |
-| `--format sarif` | File (`-o results.sarif`) | GitHub Code Scanning Security Alerts |
+| `--format sarif` | File (`-o results.sarif`) | Tools that read SARIF 2.1.0 |
 | `--format junit` | File (`-o junit.xml`) | CI/CD Native Test Summary tabs |
 
 ### Export Examples
@@ -87,12 +95,14 @@ Export reports in various formats using `--format <type>` or by specifying file 
 # Export interactive HTML report
 npx webmcp-validator-cli scan https://example.com -o reports/audit.html
 
-# Export SARIF for GitHub Security tab
+# Export SARIF 2.1.0
 npx webmcp-validator-cli scan https://example.com --format sarif -o results.sarif
 
 # Export batch HTML summary
 npx webmcp-validator-cli batch --sitemap https://example.com/sitemap.xml -o site-audit.html
 ```
+
+Each run saves one report. SARIF reports point to web page addresses, not files in your repository, so GitHub's Security tab doesn't accept them. In GitHub Actions, a Markdown report is added to the job summary automatically.
 
 ---
 
