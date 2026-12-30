@@ -9,7 +9,7 @@
 
 [![npm version](https://img.shields.io/npm/v/webmcp-validator-sdk.svg?color=blue)](https://www.npmjs.com/package/webmcp-validator-sdk)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org/)
-[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18.0.0-green.svg)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-green.svg)](https://nodejs.org/)
 [![W3C WebMCP Draft](https://img.shields.io/badge/W3C-WebMCP_Draft-purple)](https://webmachinelearning.github.io/webmcp/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
 
@@ -103,7 +103,7 @@ flowchart TD
         Reporters --> Out2["Interactive HTML Dashboard"]
         Reporters --> Out3["Raw JSON Data"]
         Reporters --> Out4["PR Markdown Summary"]
-        Reporters --> Out5["OASIS SARIF 2.1.0 (GitHub CodeQL)"]
+        Reporters --> Out5["OASIS SARIF 2.1.0 "]
         Reporters --> Out6["JUnit XML (CI Test Tabs)"]
     end
 ```
@@ -112,8 +112,17 @@ flowchart TD
 
 ## 3. Quick Start (60 Seconds)
 
+### Install Chromium (Once)
+You need Node.js 20 or later. The validator needs Chromium, which npm doesn't download for you. Install it once before your first scan:
+
+```bash
+npx playwright install chromium
+```
+
+On Linux servers, Docker and CI, use `npx playwright install --with-deps chromium` instead. If a scan reports `Could not start Chromium` after an upgrade, run the command again. In a project that uses the SDK, run it in the project folder after `npm install`.
+
 ### Run with Zero Installation (`npx`)
-Run an instant audit against any public or local website:
+Run an instant audit against any public website:
 
 ```bash
 npx webmcp-validator-cli scan https://webmcpworld.com
@@ -122,6 +131,7 @@ npx webmcp-validator-cli scan https://webmcpworld.com
 ### Install in your Node.js Project (`npm`)
 ```bash
 npm install webmcp-validator-sdk
+npx playwright install chromium
 ```
 
 ```typescript
@@ -148,11 +158,12 @@ npx webmcp-validator-cli scan <url>
 #### Option B: Install Globally
 ```bash
 npm install -g webmcp-validator-cli
+npx playwright install chromium
 ```
 Once installed globally, both `webmcp` and `webmcp-validator` binary aliases are available:
 ```bash
 webmcp --version
-# Output: 0.1.1
+# Output: 0.2.0
 ```
 
 ---
@@ -163,8 +174,8 @@ webmcp --version
 # Standard interactive audit
 webmcp scan https://webmcpworld.com
 
-# Audit local development server
-webmcp scan http://localhost:3000
+# Audit local development server (localhost and private addresses are blocked by default)
+webmcp scan http://localhost:3000 --allow-private-network
 
 # Audit with mobile viewport and user-agent emulation
 webmcp scan https://example.com --mobile
@@ -174,6 +185,9 @@ webmcp scan https://example.com --block-media
 
 # Set custom navigation timeout (in milliseconds)
 webmcp scan https://example.com --timeout 30000
+
+# Wait for network requests to finish, for apps that register tools late
+webmcp scan https://example.com --wait-network-idle
 ```
 
 ---
@@ -213,12 +227,12 @@ Integrate WebMCP audits directly into continuous deployment gates:
 webmcp scan https://example.com --fail-under 80
 
 # Enforce strict enterprise Grade A compliance (Score >= 90)
-webmcp scan http://localhost:3000 --fail-under 90
+webmcp scan http://localhost:3000 --allow-private-network --fail-under 90
 ```
 
 #### Exit Codes:
 * **`0`:** Scan completed successfully and score satisfies `--fail-under` requirement (or no threshold set).
-* **`1`:** Score is strictly below `--fail-under` threshold, or an unrecoverable execution error occurred.
+* **`1`:** Score is strictly below `--fail-under` threshold, an option value is invalid, or a page could not be loaded. A `batch` run exits `1` if any page could not be loaded.
 
 ---
 
@@ -230,7 +244,7 @@ Generate self-contained reports in multiple formats using `--format <type>` or b
 # Save standalone interactive HTML report
 webmcp scan https://example.com -o reports/audit.html
 
-# Save OASIS SARIF v2.1.0 for GitHub Security Code Scanning tab
+# Save OASIS SARIF v2.1.0
 webmcp scan https://example.com --format sarif -o results.sarif
 
 # Save JUnit XML for GitLab CI or CircleCI Test Summary tabs
@@ -246,8 +260,10 @@ webmcp scan https://example.com --format json > audit.json
 | `html` | `-o audit.html` | File | Visual stakeholder dashboard |
 | `json` | `--format json` | stdout / File | Automated pipeline processing |
 | `markdown` | `--format markdown` | stdout / File | Pull request descriptions & comments |
-| `sarif` | `--format sarif` | File | GitHub Security Code Scanning alerts |
-| `junit` | `--format junit` | File | CI test runner summary reporting |
+| `sarif` | `--format sarif` | stdout / File | Tools that read SARIF 2.1.0 |
+| `junit` | `--format junit` | stdout / File | CI test runner summary reporting |
+
+Each run saves one report. If you repeat `--format` or `-o`, only the last value is used. SARIF reports point to web page addresses, not files in your repository, so GitHub's Security tab doesn't accept them.
 
 ---
 
@@ -259,6 +275,7 @@ The SDK provides direct TypeScript and Node.js programmatic APIs for custom deve
 
 ```bash
 npm install webmcp-validator-sdk
+npx playwright install chromium
 ```
 
 Ensure your `package.json` specifies `"type": "module"` (ESM), or import in TypeScript:
@@ -298,7 +315,7 @@ async function runAudit() {
   
   // Category Breakdown
   for (const [category, data] of Object.entries(report.categories)) {
-    console.log(` - ${category}: ${data.score}/${data.maxScore} (${data.percentage}%)`);
+    console.log(` - ${category}: ${data.score}/100 (${data.weightedScore} of ${data.weight} pts)`);
   }
 }
 
@@ -320,15 +337,15 @@ async function customPipeline() {
   // Step 1: Headless Discovery Scan
   const detection = await WebMCPValidator.scan(targetUrl);
   console.log(`Discovered ${detection.tools.length} tool definitions`);
-  console.log(`Manifest Found: ${detection.manifest.discovered}`);
+  console.log(`Manifest Found: ${detection.manifestDetails?.hasManifest ?? false}`);
 
   // Step 2: Deterministic Linter Evaluation
   const lintResult = await WebMCPValidator.lint(detection, {
     // Optional: filter specific rules or override severities
-    rules: ['IMP-001', 'TQ-001', 'SEC-001', 'SEC-002'],
+    includeRules: ['IMP-001', 'TQ-001', 'SEC-001', 'SEC-002'],
   });
-  console.log(`Linter Errors: ${lintResult.summary.errors}`);
-  console.log(`Linter Warnings: ${lintResult.summary.warnings}`);
+  console.log(`Linter Errors: ${lintResult.errorCount}`);
+  console.log(`Linter Warnings: ${lintResult.warningCount}`);
 
   // Step 3: Calculate AI Readiness Score
   const report = WebMCPValidator.score(detection, lintResult, {
@@ -362,7 +379,7 @@ const report = await WebMCPValidator.audit('https://example.com', {
   },
   linter: {
     // Only enforce critical security and schema correctness rules
-    rules: ['IMP-001', 'TQ-001', 'BP-001', 'SEC-001', 'SEC-002'],
+    includeRules: ['IMP-001', 'TQ-001', 'BP-001', 'SEC-001', 'SEC-002'],
   },
 });
 ```
@@ -377,7 +394,7 @@ import { WebMCPValidator } from 'webmcp-validator-sdk';
 async function auditSite() {
   // 1. Crawl sitemap URLs
   const urls = await WebMCPValidator.crawlSitemap('https://webmcpworld.com/sitemap.xml', {
-    maxUrls: 20,
+    limit: 20,
   });
 
   // 2. Execute concurrent batch audit
@@ -431,50 +448,59 @@ await WebMCPValidator.saveReport(report, './dist/reports/junit.xml');
 export interface WebMCPReadinessReport {
   /** Target URL audited */
   url: string;
-  /** ISO timestamp of audit execution */
-  timestamp: string;
+  /** When the audit completed, in milliseconds since the epoch */
+  timestamp: number;
   /** Overall readiness score from 0 to 100 */
   overallScore: number;
-  /** Letter grade rating: 'A' | 'B' | 'C' | 'D' | 'F' */
+  /** Letter grade rating */
   grade: GradeRating;
-  /** Boolean indicating whether overallScore satisfies passing threshold */
+  /** Whether overallScore meets passingScore */
   passed: boolean;
-  /** Minimum passing score threshold */
-  passThreshold: number;
-  /** Total WebMCP tools discovered across all sources */
-  toolCount: number;
+  /** Score required to pass */
+  passingScore?: number;
+  /** True when the page could not be loaded (the score is then 0) */
+  scanFailed?: boolean;
+  /** Errors and warnings from the scan */
+  scanErrors?: string[];
   /** 6-category weighted score breakdown */
-  categories: Record<ReadinessCategory, CategoryScore>;
-  /** Diagnostic checklist criteria items evaluated */
-  checklist: ChecklistItem[];
-  /** Linter findings summary and evaluation records */
-  lintSummary: LintSummary;
+  categories: Partial<Record<FindingCategory, CategoryScore>>;
   /** Discovered tool definitions */
-  tools: ToolDeclaration[];
-  /** Execution elapsed time in milliseconds */
-  durationMs: number;
+  tools: DiscoveredTool[];
+  /** Number of tools discovered in the page */
+  toolCount: number;
+  /** Linter findings */
+  findings: RuleFinding[];
+  summary: {
+    totalFindings: number;
+    errorCount: number;
+    warningCount: number;
+    infoCount: number;
+    hasNavigatorModelContext: boolean;
+    hasLlmsTxt: boolean;
+    lintSkipped?: boolean;
+  };
 }
 
 export type GradeRating = 'A' | 'B' | 'C' | 'D' | 'F';
 
-export type ReadinessCategory =
-  | 'declarative'
-  | 'infrastructure'
-  | 'agent-access'
-  | 'imperative'
-  | 'discovery-manifest'
-  | 'chrome-ai';
-
 export interface CategoryScore {
-  name: string;
+  category: FindingCategory;
+  title?: string;
+  /** Category score from 0 to 100 */
   score: number;
-  maxScore: number;
+  /** Points this category contributes to the overall score */
   weight: number;
   weightedScore: number;
-  percentage: number;
-  errors: number;
-  warnings: number;
-  info: number;
+  checklist?: ChecklistItem[];
+  findingsCount: { errors: number; warnings: number; info: number };
+}
+
+export interface ChecklistItem {
+  name: string;
+  passed: boolean;
+  points: number;
+  maxPoints: number;
+  details?: string;
 }
 ```
 
@@ -499,8 +525,13 @@ export async function POST(req: Request) {
     }
 
     const report = await WebMCPValidator.audit(url, {
+      // Users choose the URL, so never set allowPrivateNetwork here
       scanner: { timeoutMs: 15000, blockMedia: true },
     });
+
+    if (report.scanFailed) {
+      return NextResponse.json({ error: 'The page could not be loaded' }, { status: 422 });
+    }
 
     return NextResponse.json({
       url: report.url,
@@ -509,7 +540,7 @@ export async function POST(req: Request) {
       passed: report.passed,
       toolCount: report.toolCount,
       categories: report.categories,
-      findings: report.lintSummary.findings,
+      findings: report.findings,
     });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -549,20 +580,15 @@ jobs:
         run: |
           npx webmcp-validator-cli scan https://staging.example.com \
             --fail-under 80 \
-            --format markdown \
-            -o ./audit.md \
-            --format sarif \
-            -o ./results.sarif
+            -o ./webmcp-report.html
+          # A Markdown report is added to the job summary automatically
 
-      - name: Publish Summary to PR
+      - name: Save HTML Report
         if: always()
-        run: cat ./audit.md >> $GITHUB_STEP_SUMMARY
-
-      - name: Upload Security Alerts to GitHub Security Tab
-        uses: github/codeql-action/upload-sarif@v3
-        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          sarif_file: results.sarif
+          name: webmcp-report
+          path: webmcp-report.html
 ```
 
 ---
@@ -587,7 +613,7 @@ async function monitorAndAlert() {
             { title: 'Score', value: `${report.overallScore}/100`, short: true },
             { title: 'Grade', value: `Grade ${report.grade}`, short: true },
             { title: 'Tools Detected', value: `${report.toolCount}`, short: true },
-            { title: 'Linter Errors', value: `${report.lintSummary.errors}`, short: true },
+            { title: 'Linter Errors', value: `${report.summary.errorCount}`, short: true },
           ],
         },
       ],
@@ -610,7 +636,7 @@ Enforce tool declaration standards before code is committed using `husky`:
 ```bash
 # .husky/pre-commit
 #!/bin/sh
-npx webmcp-validator-cli scan http://localhost:3000 --fail-under 85
+npx webmcp-validator-cli scan http://localhost:3000 --allow-private-network --fail-under 85
 ```
 
 ---
@@ -660,6 +686,12 @@ npx webmcp-validator-cli scan <url>
 ```
 If installed globally (`npm install -g webmcp-validator-cli`), both `webmcp` and `webmcp-validator` work directly.
 
+#### Q: Why do I get "Could not start Chromium"?
+**A:** The Chromium build that your Playwright version needs isn't installed. Run:
+```bash
+npx playwright install chromium
+```
+
 #### Q: How do I run audits on headless Linux servers / Docker?
 **A:** Playwright requires system browser dependencies. Run:
 ```bash
@@ -667,13 +699,23 @@ npx playwright install --with-deps chromium
 ```
 
 #### Q: How do I audit client-side Single Page Applications (React, Vue, Next.js)?
-**A:** The validator executes in real headless Chromium and waits for network idle and DOM hydration. If your app loads tools asynchronously, increase the timeout:
+**A:** The validator executes in real headless Chromium and waits a few seconds for tools to register. If your app registers tools after loading data, add `--wait-network-idle`:
 ```bash
-webmcp scan http://localhost:3000 --timeout 20000
+webmcp scan http://localhost:3000 --allow-private-network --wait-network-idle
 ```
+If tools appear even later, use the SDK with a longer wait, such as `scanner: { hydrationWaitMs: 8000 }`. `--timeout` only controls how long the page may take to load.
 
 #### Q: Can I audit authenticated pages behind logins?
-**A:** Yes, with the programmatic SDK, you can launch a custom browser context, inject auth cookies/headers, and pass the active target to `WebMCPValidator.scan()`.
+**A:** Yes. Pass a cookie or header with the CLI (`--cookie "session=..."` or `-H "Authorization: Bearer ..."`), or with the SDK (`scanner: { cookies, headers }`). Headers go only to the origin you scan, not to other sites the page loads from.
+
+#### Q: Why do I get "Private or reserved addresses are not allowed"?
+**A:** Localhost, private network addresses (such as `192.168.1.1`) and other reserved addresses are blocked by default, including domains that point to them. To test your own local site, add `--allow-private-network`, or `scanner: { allowPrivateNetwork: true }` in the SDK:
+```bash
+webmcp scan http://localhost:3000 --allow-private-network
+```
+
+#### Q: Is it safe to scan URLs from other people?
+**A:** Yes, as long as you leave `allowPrivateNetwork` off. A public page can never redirect the scanner to a private address either. On a server, block outbound access to internal addresses at the firewall as well.
 
 ---
 

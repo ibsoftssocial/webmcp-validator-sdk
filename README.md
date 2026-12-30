@@ -33,7 +33,7 @@ As AI agents and web copilots proliferate, websites must expose structured, secu
 
 1. **Deep Runtime Discovery:** Discovers WebMCP tools exposed across `navigator.modelContext`, declarative HTML `<form>` attributes, `<link rel="model-context">` manifests, `/llms.txt`, and `/robots.txt`.
 2. **Deterministic Linter Engine:** Evaluates tool quality, JSON schema consistency, and safety hints (e.g. human-in-the-loop safeguards for mutating operations).
-3. **Multi-Format Export & Reporting:** Interactive terminal tables, raw JSON, PR Markdown summaries, standalone self-contained HTML dashboards, OASIS SARIF 2.1.0 for GitHub Security scanning, and JUnit XML for CI/CD test runners.
+3. **Multi-Format Export & Reporting:** Interactive terminal tables, raw JSON, PR Markdown summaries, standalone self-contained HTML dashboards, OASIS SARIF 2.1.0, and JUnit XML for CI/CD test runners.
 4. **Site-Wide Batch Auditing:** Concurrently audits hundreds of URLs via XML sitemaps or URL lists.
 
 ---
@@ -42,9 +42,9 @@ As AI agents and web copilots proliferate, websites must expose structured, secu
 
 | Package | Version | Description | Documentation |
 |---|---|---|---|
-| [`webmcp-validator-sdk`](./packages/sdk) | `0.1.1` | Programmatic Node.js / TypeScript SDK API | [SDK README](./packages/sdk/README.md) |
-| [`webmcp-validator-cli`](./packages/cli) | `0.1.1` | Command-line scanner and CI/CD gating executable | [CLI README](./packages/cli/README.md) |
-| [`@webmcp-validator/core`](./packages/core) | `0.1.1` | Core headless browser scanner, rules, and scoring engine | [Core README](./packages/core/README.md) |
+| [`webmcp-validator-sdk`](./packages/sdk) | `0.2.0` | Programmatic Node.js / TypeScript SDK API | [SDK README](./packages/sdk/README.md) |
+| [`webmcp-validator-cli`](./packages/cli) | `0.2.0` | Command-line scanner and CI/CD gating executable | [CLI README](./packages/cli/README.md) |
+| [`@webmcp-validator/core`](./packages/core) | `0.2.0` | Core headless browser scanner, rules, and scoring engine | [Core README](./packages/core/README.md) |
 
 ---
 
@@ -70,14 +70,22 @@ npm test
 
 ## 🛠️ CLI Scanner Usage
 
-Run audits directly with zero installation via `npx`:
+The validator needs Chromium, which npm doesn't download for you. Install it once before your first scan:
+
+```bash
+npx playwright install chromium
+```
+
+On Linux servers, Docker and CI, use `npx playwright install --with-deps chromium` instead. If a scan reports `Could not start Chromium` after an upgrade, run the command again.
+
+Then run audits directly via `npx`, without installing the CLI:
 
 ```bash
 # Audit any website for WebMCP readiness
 npx webmcp-validator-cli scan https://example.com
 
 # Audit local development server with CI failure threshold
-npx webmcp-validator-cli scan http://localhost:3000 --fail-under 80
+npx webmcp-validator-cli scan http://localhost:3000 --allow-private-network --fail-under 80
 
 # Export interactive standalone HTML report
 npx webmcp-validator-cli scan https://example.com -o reports/audit.html
@@ -90,13 +98,18 @@ npx webmcp-validator-cli batch --sitemap https://example.com/sitemap.xml --concu
 
 ## 💻 Programmatic TypeScript SDK
 
+```bash
+npm install webmcp-validator-sdk
+npx playwright install chromium
+```
+
 ```typescript
 import { WebMCPValidator } from 'webmcp-validator-sdk';
 
 // Single URL Audit
 const report = await WebMCPValidator.audit('https://example.com', {
-  passingScore: 80,
-  timeoutMs: 15000,
+  scanner: { timeoutMs: 15000 },
+  scorer: { passingScore: 80 },
 });
 
 console.log(`Readiness Score: ${report.overallScore}/100 (Grade ${report.grade})`);
@@ -106,13 +119,36 @@ console.log(`Tools Found: ${report.toolCount}`);
 await WebMCPValidator.saveReport(report, './report.html', { format: 'html' });
 
 // Site-Wide Sitemap Audit
-const batchResult = await WebMCPValidator.auditSitemap('https://example.com/sitemap.xml', {
+const batchResult = await WebMCPValidator.batchAudit({
+  sitemapUrl: 'https://example.com/sitemap.xml',
   concurrency: 5,
-  maxUrls: 50,
+  limit: 50,
 });
 
 console.log(`Average Score: ${batchResult.averageScore}/100 (Grade ${batchResult.overallGrade})`);
 ```
+
+### Localhost and private addresses
+
+Localhost, private network and other reserved addresses (such as `192.168.1.1` or the cloud metadata address `169.254.169.254`) are blocked by default, including domains that point to them. The scan fails with:
+
+```
+Scan failed: Private or reserved addresses are not allowed
+```
+
+To test your own local site, allow them for that scan:
+
+```bash
+npx webmcp-validator-cli scan http://localhost:3000 --allow-private-network
+```
+
+```typescript
+const localReport = await WebMCPValidator.audit('http://localhost:3000', {
+  scanner: { allowPrivateNetwork: true },
+});
+```
+
+Never turn this on for URLs that other people submit. A public page can never redirect the scanner to a private address, even with this option on.
 
 ---
 
@@ -123,7 +159,7 @@ console.log(`Average Score: ${batchResult.averageScore}/100 (Grade ${batchResult
 | [**Developer Guide & SDK/CLI Reference**](./docs/developer-guide.md) | Complete engineering guide for the SDK and CLI with commands, types, and production recipes. |
 | [**Linter Rules Catalog**](./docs/rules/README.md) | Complete registry of all 11 built-in rules with code examples and remediations. |
 | [**Scoring Model & Grading**](./docs/scoring-model.md) | In-depth breakdown of the 6 readiness categories, weights, checklists, and grades. |
-| [**CI/CD Integration Guide**](./docs/ci-cd-integration.md) | Step-by-step guides for GitHub Actions, GitLab CI, SARIF code scanning, and PR gating. |
+| [**CI/CD Integration Guide**](./docs/ci-cd-integration.md) | Step-by-step guides for GitHub Actions, GitLab CI, Bitbucket, saved reports, and PR gating. |
 
 ---
 

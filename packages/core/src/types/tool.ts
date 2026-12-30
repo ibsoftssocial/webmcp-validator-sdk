@@ -79,3 +79,54 @@ export const ToolDefinitionSchema = z.object({
 });
 
 export type ToolDefinition = z.infer<typeof ToolDefinitionSchema>;
+
+const BOOLEAN_HINTS = [
+  'readOnlyHint',
+  'destructiveHint',
+  'consequentialHint',
+  'confirmationHint',
+  'untrustedContentHint',
+  'longRunningHint',
+] as const;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Coerces tool data found on a website into a valid ToolDefinition. Sites can register anything,
+ * so wrongly typed fields are dropped and described in `problems` instead of failing the audit.
+ */
+export function sanitizeToolDefinition(raw: any): { tool: ToolDefinition; problems: string[] } {
+  const problems: string[] = [];
+  const name = typeof raw?.name === 'string' && raw.name ? raw.name : 'unnamed_tool';
+
+  let annotations: ToolAnnotations | undefined;
+  if (isPlainObject(raw?.annotations)) {
+    const clean: Record<string, unknown> = { ...raw.annotations };
+    for (const hint of BOOLEAN_HINTS) {
+      if (clean[hint] !== undefined && typeof clean[hint] !== 'boolean') {
+        problems.push(
+          `Tool "${name}": annotation "${hint}" must be true or false, received ${JSON.stringify(clean[hint])}. It was ignored.`
+        );
+        delete clean[hint];
+      }
+    }
+    if (clean.title !== undefined && typeof clean.title !== 'string') {
+      problems.push(`Tool "${name}": annotation "title" must be a string. It was ignored.`);
+      delete clean.title;
+    }
+    annotations = clean as ToolAnnotations;
+  }
+
+  return {
+    tool: {
+      name,
+      description: typeof raw?.description === 'string' ? raw.description : '',
+      inputSchema: isPlainObject(raw?.inputSchema) ? raw.inputSchema : { type: 'object' },
+      annotations,
+      metadata: isPlainObject(raw?.metadata) ? raw.metadata : undefined,
+    },
+    problems,
+  };
+}

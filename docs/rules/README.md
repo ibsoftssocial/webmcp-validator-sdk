@@ -44,12 +44,12 @@ import { WebMCPValidator } from 'webmcp-validator-sdk';
 
 const report = await WebMCPValidator.audit('https://example.com', {
   // Only execute security and tool quality rules
-  rules: ['SEC-001', 'SEC-002', 'TQ-001', 'TQ-002'],
+  linter: { includeRules: ['SEC-001', 'SEC-002', 'TQ-001', 'TQ-002'] },
 });
 ```
 
 ### CLI Command Options
 ```bash
-# Ignore non-critical informational warnings
-npx webmcp-validator-cli scan https://example.com --fail-under 80
+# Hide informational findings
+npx webmcp-validator-cli scan https://example.com --min-severity warning
 ```

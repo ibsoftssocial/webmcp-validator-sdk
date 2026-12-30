@@ -8,7 +8,7 @@ export const toolInputSchemaEmptyRule: LintRule = {
   defaultSeverity: 'info',
   penaltyPoints: 2,
   scope: 'tool',
-  docsUrl: 'https://github.com/webmachinelearning/webmcp/blob/main/spec/tools.md#zero-parameter-tools',
+  docsUrl: 'https://github.com/ibsoftssocial/webmcp-validator-sdk/blob/main/docs/rules/BP-002.md',
 
   validate(context: RuleContext): RuleFinding[] {
     const findings: RuleFinding[] = [];

@@ -1,6 +1,21 @@
 import { LintRule, RuleContext, RuleFinding } from '../../../types/index.js';
 
-const MUTATING_NAME_PREFIXES = /^(delete|remove|cancel|drop|destroy|purge|checkout|pay|order|buy|update|edit|modify|create|send|post|submit|insert|transfer)_/i;
+const MUTATING_VERBS = new Set([
+  'delete', 'remove', 'cancel', 'drop', 'destroy', 'purge', 'checkout', 'pay', 'order', 'buy',
+  'update', 'edit', 'modify', 'create', 'send', 'post', 'submit', 'insert', 'transfer',
+]);
+
+/** Verbs that are also nouns, as in "order_history", so an explicit readOnlyHint is believed */
+const ALSO_NOUNS = new Set(['checkout', 'order', 'post', 'transfer']);
+
+/** Finds the leading verb of a tool name in any case style, including after a "cart." namespace */
+function findMutatingVerb(name: string): string | undefined {
+  return name
+    .split('.')
+    .map((segment) => segment.replace(/([a-z0-9])([A-Z])/g, '$1_$2').split(/[^a-zA-Z0-9]+/).find(Boolean) ?? '')
+    .map((word) => word.toLowerCase())
+    .find((word) => MUTATING_VERBS.has(word));
+}
 
 export const toolSafetyMutatingConfirmationRule: LintRule = {
   id: 'SEC-001',
@@ -10,7 +25,7 @@ export const toolSafetyMutatingConfirmationRule: LintRule = {
   defaultSeverity: 'warning',
   penaltyPoints: 8,
   scope: 'tool',
-  docsUrl: 'https://github.com/webmachinelearning/webmcp/blob/main/spec/security.md#confirmation-hints',
+  docsUrl: 'https://github.com/ibsoftssocial/webmcp-validator-sdk/blob/main/docs/rules/SEC-001.md',
 
   validate(context: RuleContext): RuleFinding[] {
     const findings: RuleFinding[] = [];
@@ -19,10 +34,10 @@ export const toolSafetyMutatingConfirmationRule: LintRule = {
 
     const ann = tool.annotations || {};
     const isDestructive = ann.destructiveHint === true;
-    const isExplicitlyMutating = ann.readOnlyHint === false;
-    const hasMutatingName = MUTATING_NAME_PREFIXES.test(tool.name);
+    const verb = findMutatingVerb(tool.name);
+    const hasMutatingName = verb !== undefined && !(ann.readOnlyHint === true && ALSO_NOUNS.has(verb));
 
-    const requiresConfirmation = isDestructive || (isExplicitlyMutating && hasMutatingName) || hasMutatingName;
+    const requiresConfirmation = isDestructive || hasMutatingName;
 
     const hasConfirmationOrConsequential = ann.consequentialHint === true || ann.confirmationHint === true;
 

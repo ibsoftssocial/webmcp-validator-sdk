@@ -1,3 +1,6 @@
+import { decodeXmlEntities } from './content-guards.js';
+import { createGuardedFetch, NetworkGuard } from '../net/index.js';
+
 export interface SitemapParserOptions {
   /** Maximum number of URLs to extract (default: 50) */
   limit?: number;
@@ -9,6 +12,8 @@ export interface SitemapParserOptions {
   filter?: RegExp | string;
   /** Custom fetch implementation (useful for testing) */
   fetchFn?: typeof fetch;
+  /** Allow a sitemap on localhost or a private address (default: false) */
+  allowPrivateNetwork?: boolean;
 }
 
 export interface SitemapParseResult {
@@ -40,12 +45,12 @@ export function normalizeSitemapUrl(inputUrl: string): string {
  */
 export function parseSitemapXml(xmlText: string): { isIndex: boolean; locations: string[] } {
   const isIndex = /<sitemapindex[\s>]/i.test(xmlText);
-  const locRegex = /<loc>\s*(https?:\/\/[^<\s]+)\s*<\/loc>/gi;
+  const locRegex = /<loc>\s*(?:<!\[CDATA\[\s*(https?:\/\/[^<\s]+?)\s*\]\]>|(https?:\/\/[^<\s]+))\s*<\/loc>/gi;
   const locations: string[] = [];
 
   let match: RegExpExecArray | null;
   while ((match = locRegex.exec(xmlText)) !== null) {
-    const loc = match[1]?.trim();
+    const loc = match[1] ?? (match[2] && decodeXmlEntities(match[2]));
     if (loc) {
       locations.push(loc);
     }
@@ -61,7 +66,6 @@ export async function fetchAndParseSitemap(
   sitemapUrl: string,
   options: SitemapParserOptions = {}
 ): Promise<SitemapParseResult> {
-  const fetchImpl = options.fetchFn ?? fetch;
   const limit = options.limit ?? 50;
   const maxDepth = options.maxDepth ?? 2;
   const timeoutMs = options.timeoutMs ?? 10000;
@@ -71,6 +75,15 @@ export async function fetchAndParseSitemap(
   const discoveredUrls = new Set<string>();
   const childSitemaps: string[] = [];
   const errors: string[] = [];
+
+  let guard: NetworkGuard;
+  try {
+    guard = await NetworkGuard.forTarget(resolvedSitemapUrl, options);
+  } catch (err: any) {
+    errors.push(`Error crawling sitemap ${resolvedSitemapUrl}: ${err.message}`);
+    return { sitemapUrl: resolvedSitemapUrl, urls: [], totalDiscovered: 0, isIndex: false, childSitemaps, errors };
+  }
+  const fetchImpl = options.fetchFn ?? createGuardedFetch(guard);
 
   async function crawl(url: string, depth: number): Promise<void> {
     if (discoveredUrls.size >= limit || depth > maxDepth) {
@@ -111,6 +124,11 @@ export async function fetchAndParseSitemap(
                 ? pageUrl.includes(filter)
                 : filter.test(pageUrl);
             if (!matches) continue;
+          }
+
+          if (!(await guard.allowsUrl(pageUrl))) {
+            errors.push(`Skipped ${pageUrl}: a public sitemap cannot point to a private or reserved address`);
+            continue;
           }
 
           discoveredUrls.add(pageUrl);

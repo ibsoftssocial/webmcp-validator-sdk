@@ -42,8 +42,14 @@ export const WebMCPReadinessReportSchema = z.object({
   grade: GradeRatingSchema,
   /** Whether the audit passed the threshold (default: >= 80) */
   passed: z.boolean(),
+  /** Score required to pass */
+  passingScore: z.number().optional(),
+  /** True when the page could not be loaded. The score is 0 because nothing was measured. */
+  scanFailed: z.boolean().optional(),
+  /** Errors and warnings from the scan */
+  scanErrors: z.array(z.string()).optional(),
   /** Breakdown by category */
-  categories: z.record(FindingCategorySchema, CategoryScoreSchema),
+  categories: z.partialRecord(FindingCategorySchema, CategoryScoreSchema),
   /** List of all discovered tools */
   tools: z.array(DiscoveredToolSchema),
   /** Total count of tools discovered */
@@ -58,6 +64,8 @@ export const WebMCPReadinessReportSchema = z.object({
     infoCount: z.number(),
     hasNavigatorModelContext: z.boolean(),
     hasLlmsTxt: z.boolean(),
+    /** True when linter rules were not run, so zero findings does not mean the page is clean */
+    lintSkipped: z.boolean().optional(),
   }),
 });
 

@@ -12,7 +12,15 @@ The official command-line interface for the WebMCP Validator ecosystem. Scan loc
 
 ## 🚀 Installation & Execution
 
-Run directly via `npx` without installation:
+You need Node.js 20 or later. The validator needs Chromium, which npm doesn't download for you. Install it once before your first scan:
+
+```bash
+npx playwright install chromium
+```
+
+On Linux servers, Docker and CI, use `npx playwright install --with-deps chromium` instead. If a scan reports `Could not start Chromium` after an upgrade, run the command again.
+
+Run directly via `npx` without installing the CLI:
 
 ```bash
 npx webmcp-validator-cli scan https://example.com
@@ -39,14 +47,19 @@ webmcp scan https://example.com
 npx webmcp-validator-cli scan https://example.com
 
 # Audit local development server
-npx webmcp-validator-cli scan http://localhost:3000
+npx webmcp-validator-cli scan http://localhost:3000 --allow-private-network
 
 # CI/CD failure gating (exits 1 if score < 80)
-npx webmcp-validator-cli scan http://localhost:3000 --fail-under 80
+npx webmcp-validator-cli scan https://staging.example.com --fail-under 80
 
 # Emulate mobile viewport & user agent
 npx webmcp-validator-cli scan https://example.com --mobile
+
+# Send a header (only the target's own origin receives it)
+npx webmcp-validator-cli scan https://example.com -H "Authorization: Bearer <token>"
 ```
+
+Localhost, private network and other reserved addresses are blocked by default, and the scan fails with `Scan failed: Private or reserved addresses are not allowed`. Add `--allow-private-network` to test your own local site. The option works with `scan` and `batch`.
 
 ### 2. Multi-Page & Sitemap Batch Auditing (`batch`)
 
@@ -73,7 +86,7 @@ Export reports in various formats using `--format <type>` or by specifying file 
 | `--format json` | Terminal stdout or file | Programmatic post-processing |
 | `--format markdown` | Terminal stdout or file | Pull Request descriptions & comments |
 | `--format html` | File (`-o report.html`) | Interactive, standalone visual dashboard |
-| `--format sarif` | File (`-o results.sarif`) | GitHub Code Scanning Security Alerts |
+| `--format sarif` | File (`-o results.sarif`) | Tools that read SARIF 2.1.0 |
 | `--format junit` | File (`-o junit.xml`) | CI/CD Native Test Summary tabs |
 
 ### Export Examples
@@ -82,19 +95,21 @@ Export reports in various formats using `--format <type>` or by specifying file 
 # Export interactive HTML report
 npx webmcp-validator-cli scan https://example.com -o reports/audit.html
 
-# Export SARIF for GitHub Security tab
+# Export SARIF 2.1.0
 npx webmcp-validator-cli scan https://example.com --format sarif -o results.sarif
 
 # Export batch HTML summary
 npx webmcp-validator-cli batch --sitemap https://example.com/sitemap.xml -o site-audit.html
 ```
 
+Each run saves one report. SARIF reports point to web page addresses, not files in your repository, so GitHub's Security tab doesn't accept them. In GitHub Actions, a Markdown report is added to the job summary automatically.
+
 ---
 
 ## 🚦 Exit Codes for CI/CD
 
 - **`0`:** Scan succeeded and AI readiness score satisfies `--fail-under` requirement (or no threshold set).
-- **`1`:** Score is below `--fail-under` threshold, or a fatal network/execution error occurred.
+- **`1`:** Score is below `--fail-under` threshold, an option value is invalid, or a page could not be loaded. A `batch` run exits `1` if any page could not be loaded.
 
 ---
 

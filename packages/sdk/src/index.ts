@@ -23,6 +23,8 @@ import {
 export * from '@webmcp-validator/core';
 
 export interface AuditOptions {
+  /** Scanner options, such as timeoutMs, headers or allowPrivateNetwork */
+  scanner?: Omit<ScanTargetOptions, 'url'>;
   /** Linter options */
   linter?: LinterOptions;
   /** Scorer options */
@@ -36,7 +38,7 @@ export class WebMCPValidator {
   /**
    * Version of the WebMCP Validator SDK
    */
-  static readonly version = '0.1.1';
+  static readonly version = '0.2.0';
 
   /**
    * Scan a website URL using headless Chromium to discover WebMCP tools and APIs
@@ -64,13 +66,16 @@ export class WebMCPValidator {
   }
 
   /**
-   * Complete end-to-end audit: Scan target, run linter rules, and calculate AI readiness score
+   * Complete end-to-end audit: Scan target, run linter rules, and calculate AI readiness score.
+   * If the page cannot be loaded, the report has `scanFailed: true`, a score of 0, and the
+   * reason in `scanErrors`.
    */
   static async audit(
     target: string | ScanTargetOptions,
     options?: AuditOptions
   ): Promise<WebMCPReadinessReport> {
-    const detection = await this.scan(target);
+    const targetOptions = typeof target === 'string' ? { url: target } : target;
+    const detection = await this.scan({ ...options?.scanner, ...targetOptions });
     const lintResult = await this.lint(detection, options?.linter);
     return this.score(detection, lintResult, options?.scorer);
   }

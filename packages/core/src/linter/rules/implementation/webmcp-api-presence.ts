@@ -8,7 +8,7 @@ export const webmcpApiPresenceRule: LintRule = {
   defaultSeverity: 'error',
   penaltyPoints: 100,
   scope: 'page',
-  docsUrl: 'https://github.com/webmachinelearning/webmcp/blob/main/spec/overview.md',
+  docsUrl: 'https://github.com/ibsoftssocial/webmcp-validator-sdk/blob/main/docs/rules/IMP-001.md',
 
   validate(context: RuleContext): RuleFinding[] {
     const findings: RuleFinding[] = [];

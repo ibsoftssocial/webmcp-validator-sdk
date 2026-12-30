@@ -25,7 +25,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
 
   it('scans a target website and outputs valid JSON with --format json', async () => {
     const url = server.getUrl('/perfect');
-    const { stdout } = await execFileAsync('node', [CLI_PATH, 'scan', url, '--format', 'json']);
+    const { stdout } = await execFileAsync('node', [CLI_PATH, 'scan', '--allow-private-network', url, '--format', 'json']);
 
     const result = JSON.parse(stdout);
     expect(result.url).toBe(url);
@@ -36,7 +36,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
 
   it('emulates mobile device and discovers mobile tools with --mobile', async () => {
     const url = server.getUrl('/responsive');
-    const { stdout } = await execFileAsync('node', [CLI_PATH, 'scan', url, '--mobile', '--format', 'json']);
+    const { stdout } = await execFileAsync('node', [CLI_PATH, 'scan', '--allow-private-network', url, '--mobile', '--format', 'json']);
 
     const result = JSON.parse(stdout);
     expect(result.httpStatus).toBe(200);
@@ -48,7 +48,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
     const url = server.getUrl('/protected');
     const { stdout } = await execFileAsync('node', [
       CLI_PATH,
-      'scan',
+      'scan', '--allow-private-network',
       url,
       '--cookie',
       'auth_token=secret_pass',
@@ -65,7 +65,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
     const url = server.getUrl('/protected');
     const { stdout } = await execFileAsync('node', [
       CLI_PATH,
-      'scan',
+      'scan', '--allow-private-network',
       url,
       '-H',
       'Authorization: Bearer secret_pass',
@@ -80,7 +80,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
 
   it('tracks redirect chain and resolves final destination with /redirect', async () => {
     const url = server.getUrl('/redirect');
-    const { stdout } = await execFileAsync('node', [CLI_PATH, 'scan', url, '--format', 'json']);
+    const { stdout } = await execFileAsync('node', [CLI_PATH, 'scan', '--allow-private-network', url, '--format', 'json']);
 
     const result = JSON.parse(stdout);
     expect(result.httpStatus).toBe(200);
@@ -91,7 +91,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
 
   it('renders pretty terminal output with HTTP status and redirect chain', async () => {
     const url = server.getUrl('/redirect');
-    const { stdout } = await execFileAsync('node', [CLI_PATH, 'scan', url]);
+    const { stdout } = await execFileAsync('node', [CLI_PATH, 'scan', '--allow-private-network', url]);
 
     expect(stdout).toContain('WebMCP Discovery Results:');
     expect(stdout).toContain('HTTP Status:');
@@ -104,7 +104,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
     const url = server.getUrl('/perfect');
 
     // Default: includes lint
-    const { stdout: withLint } = await execFileAsync('node', [CLI_PATH, 'scan', url, '--format', 'json']);
+    const { stdout: withLint } = await execFileAsync('node', [CLI_PATH, 'scan', '--allow-private-network', url, '--format', 'json']);
     const resWithLint = JSON.parse(withLint);
     expect(resWithLint.lint).toBeDefined();
     expect(resWithLint.lint.rulesExecuted).toBeGreaterThan(0);
@@ -112,7 +112,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
     // --no-lint: omits lint
     const { stdout: withoutLint } = await execFileAsync('node', [
       CLI_PATH,
-      'scan',
+      'scan', '--allow-private-network',
       url,
       '--no-lint',
       '--format',
@@ -124,7 +124,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
 
   it('renders pretty terminal output with WebMCP AI Readiness Score banner and category table', async () => {
     const url = server.getUrl('/perfect');
-    const { stdout } = await execFileAsync('node', [CLI_PATH, 'scan', url]);
+    const { stdout } = await execFileAsync('node', [CLI_PATH, 'scan', '--allow-private-network', url]);
 
     expect(stdout).toContain('WebMCP AI Readiness Score:');
     expect(stdout).toContain('Overall Score:');
@@ -136,7 +136,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
 
   it('attaches readiness report to JSON output with overallScore and categories', async () => {
     const url = server.getUrl('/perfect');
-    const { stdout } = await execFileAsync('node', [CLI_PATH, 'scan', url, '--format', 'json']);
+    const { stdout } = await execFileAsync('node', [CLI_PATH, 'scan', '--allow-private-network', url, '--format', 'json']);
 
     const res = JSON.parse(stdout);
     expect(res.readiness).toBeDefined();
@@ -153,7 +153,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
     // Passes threshold 80
     const passResult = await execFileAsync('node', [
       CLI_PATH,
-      'scan',
+      'scan', '--allow-private-network',
       perfectUrl,
       '--fail-under',
       '80',
@@ -168,7 +168,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
     try {
       await execFileAsync('node', [
         CLI_PATH,
-        'scan',
+        'scan', '--allow-private-network',
         malformedUrl,
         '--fail-under',
         '95',
@@ -197,7 +197,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
       const url = server.getUrl('/perfect');
       const { stdout } = await execFileAsync('node', [
         CLI_PATH,
-        'scan',
+        'scan', '--allow-private-network',
         url,
         '--format',
         'markdown',
@@ -214,7 +214,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
       const url = server.getUrl('/perfect');
       const { stdout } = await execFileAsync('node', [
         CLI_PATH,
-        'scan',
+        'scan', '--allow-private-network',
         url,
         '--format',
         'html',
@@ -234,7 +234,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
 
       const { stdout } = await execFileAsync('node', [
         CLI_PATH,
-        'scan',
+        'scan', '--allow-private-network',
         url,
         '-o',
         outPath,
@@ -256,7 +256,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
       const url = server.getUrl('/perfect');
       const outPath = path.join(tempDir, 'reports', 'audit.md');
 
-      await execFileAsync('node', [CLI_PATH, 'scan', url, '-o', outPath]);
+      await execFileAsync('node', [CLI_PATH, 'scan', '--allow-private-network', url, '-o', outPath]);
 
       const exists = await fs.stat(outPath).then(() => true).catch(() => false);
       expect(exists).toBe(true);
@@ -270,7 +270,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
       const url = server.getUrl('/perfect');
       const outPath = path.join(tempDir, 'audit.json');
 
-      await execFileAsync('node', [CLI_PATH, 'scan', url, '-o', outPath]);
+      await execFileAsync('node', [CLI_PATH, 'scan', '--allow-private-network', url, '-o', outPath]);
 
       const exists = await fs.stat(outPath).then(() => true).catch(() => false);
       expect(exists).toBe(true);
@@ -285,7 +285,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
       const url = server.getUrl('/perfect');
       const { stdout } = await execFileAsync('node', [
         CLI_PATH,
-        'scan',
+        'scan', '--allow-private-network',
         url,
         '--format',
         'sarif',
@@ -300,7 +300,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
       const url = server.getUrl('/perfect');
       const { stdout } = await execFileAsync('node', [
         CLI_PATH,
-        'scan',
+        'scan', '--allow-private-network',
         url,
         '--format',
         'junit',
@@ -314,7 +314,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
       const url = server.getUrl('/perfect');
       const outPath = path.join(tempDir, 'audit.sarif');
 
-      await execFileAsync('node', [CLI_PATH, 'scan', url, '-o', outPath]);
+      await execFileAsync('node', [CLI_PATH, 'scan', '--allow-private-network', url, '-o', outPath]);
 
       const exists = await fs.stat(outPath).then(() => true).catch(() => false);
       expect(exists).toBe(true);
@@ -328,7 +328,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
       const url = server.getUrl('/perfect');
       const outPath = path.join(tempDir, 'junit.xml');
 
-      await execFileAsync('node', [CLI_PATH, 'scan', url, '-o', outPath]);
+      await execFileAsync('node', [CLI_PATH, 'scan', '--allow-private-network', url, '-o', outPath]);
 
       const exists = await fs.stat(outPath).then(() => true).catch(() => false);
       expect(exists).toBe(true);
@@ -342,7 +342,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
       const stepSummaryFile = path.join(tempDir, 'step-summary.md');
       await fs.writeFile(stepSummaryFile, '### Header\n', 'utf8');
 
-      await execFileAsync('node', [CLI_PATH, 'scan', url], {
+      await execFileAsync('node', [CLI_PATH, 'scan', '--allow-private-network', url], {
         env: {
           ...process.env,
           GITHUB_STEP_SUMMARY: stepSummaryFile,
@@ -373,7 +373,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
 
       const { stdout } = await execFileAsync('node', [
         CLI_PATH,
-        'batch',
+        'batch', '--allow-private-network',
         url1,
         url2,
         '--format',
@@ -394,7 +394,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
 
       const { stdout } = await execFileAsync('node', [
         CLI_PATH,
-        'batch',
+        'batch', '--allow-private-network',
         '--sitemap',
         sitemapUrl,
         '--format',
@@ -417,7 +417,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
 
       await execFileAsync('node', [
         CLI_PATH,
-        'batch',
+        'batch', '--allow-private-network',
         '-f',
         urlFile,
         '-o',
@@ -441,7 +441,7 @@ describe('CLI Integration Tests (Day 5 Flags & Diagnostics)', () => {
       await expect(
         execFileAsync('node', [
           CLI_PATH,
-          'batch',
+          'batch', '--allow-private-network',
           url,
           '--fail-under',
           '80',

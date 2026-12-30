@@ -575,7 +575,7 @@ export function renderHtmlReport(
       </div>
       <div class="header-meta">
         <div>Audited on ${escapeHtml(dateStr)}</div>
-        <div>Engine: WebMCP Validator v0.1.1</div>
+        <div>Engine: WebMCP Validator v0.2.0</div>
       </div>
     </header>
 
@@ -596,7 +596,7 @@ export function renderHtmlReport(
           Grade ${report.grade}
         </div>
         <div class="pass-indicator">
-          ${report.passed ? '✔ PASSED THRESHOLD' : '✖ BELOW THRESHOLD'}
+          ${report.scanFailed ? '✖ PAGE COULD NOT BE LOADED' : report.passed ? '✔ PASSED THRESHOLD' : '✖ BELOW THRESHOLD'}
         </div>
       </div>
 
@@ -729,7 +729,7 @@ export function renderHtmlReport(
       ${
         report.findings.length === 0
           ? `<div class="card" style="color: var(--success); text-align: center; padding: 28px;">
-          ✔ Zero rule violations or security warnings found!
+          ${report.summary.lintSkipped ? 'Linter rules were not run.' : '✔ Zero rule violations or security warnings found!'}
         </div>`
           : `<div class="findings-list">
         ${report.findings

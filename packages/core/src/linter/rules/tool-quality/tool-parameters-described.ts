@@ -8,7 +8,7 @@ export const toolParametersDescribedRule: LintRule = {
   defaultSeverity: 'warning',
   penaltyPoints: 5,
   scope: 'tool',
-  docsUrl: 'https://github.com/webmachinelearning/webmcp/blob/main/spec/tools.md#parameters',
+  docsUrl: 'https://github.com/ibsoftssocial/webmcp-validator-sdk/blob/main/docs/rules/TQ-003.md',
 
   validate(context: RuleContext): RuleFinding[] {
     const findings: RuleFinding[] = [];

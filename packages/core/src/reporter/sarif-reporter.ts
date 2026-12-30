@@ -1,4 +1,4 @@
-import { WebMCPReadinessReport, ReporterOptions, FindingSeverity } from '../types/index.js';
+import { WebMCPReadinessReport, ReporterOptions, FindingSeverity, RuleFinding } from '../types/index.js';
 
 /**
  * Maps WebMCP finding severity to official OASIS SARIF v2.1.0 levels
@@ -56,6 +56,14 @@ export interface SarifLog {
       };
     };
     results: SarifResult[];
+    invocations?: Array<{
+      executionSuccessful: boolean;
+      toolExecutionNotifications: Array<{
+        level: 'error';
+        message: { text: string };
+        locations: SarifLocation[];
+      }>;
+    }>;
   }>;
 }
 
@@ -67,9 +75,25 @@ export function renderSarifReport(
   report: WebMCPReadinessReport,
   options?: ReporterOptions
 ): string {
-  const rulesMap = new Map<string, SarifRule>();
+  const failures = report.scanFailed
+    ? [{ url: report.url, error: (report.scanErrors ?? []).join('; ') || 'The page could not be loaded' }]
+    : [];
+  return renderSarifLog([report], failures, options);
+}
 
-  for (const f of report.findings) {
+/**
+ * Builds one SARIF run covering any number of pages. Every finding points at the page it came from,
+ * and pages that could not be scanned are listed as tool execution errors.
+ */
+export function renderSarifLog(
+  pages: Array<{ url: string; findings: RuleFinding[] }>,
+  failures: Array<{ url: string; error: string }>,
+  options?: ReporterOptions
+): string {
+  const rulesMap = new Map<string, SarifRule>();
+  const pageFindings = pages.flatMap((page) => page.findings.map((finding) => ({ finding, url: page.url })));
+
+  for (const { finding: f } of pageFindings) {
     if (!rulesMap.has(f.ruleId)) {
       rulesMap.set(f.ruleId, {
         id: f.ruleId,
@@ -84,11 +108,11 @@ export function renderSarifReport(
     }
   }
 
-  const results: SarifResult[] = report.findings.map((f) => {
+  const results: SarifResult[] = pageFindings.map(({ finding: f, url }) => {
     const loc: SarifLocation = {
       physicalLocation: {
         artifactLocation: {
-          uri: report.url,
+          uri: url,
         },
       },
     };
@@ -117,12 +141,22 @@ export function renderSarifReport(
         tool: {
           driver: {
             name: 'webmcp-validator',
-            version: '0.1.1',
+            version: '0.2.0',
             informationUri: 'https://github.com/ibsoftssocial/webmcp-validator-sdk',
             rules: Array.from(rulesMap.values()),
           },
         },
         results,
+        invocations: [
+          {
+            executionSuccessful: failures.length === 0,
+            toolExecutionNotifications: failures.map((failure) => ({
+              level: 'error' as const,
+              message: { text: `Could not scan ${failure.url}: ${failure.error}` },
+              locations: [{ physicalLocation: { artifactLocation: { uri: failure.url } } }],
+            })),
+          },
+        ],
       },
     ],
   };

@@ -63,6 +63,75 @@ export function normalizeCookies(cookies: CookieOption[] | string, targetUrl: st
 }
 
 /**
+ * Separates a Cookie header from other custom headers. Cookies go through the browser's cookie
+ * store, which already limits them to the target's host.
+ */
+export function splitCookieHeader(headers: Record<string, string> = {}): {
+  cookie?: string;
+  headers: Record<string, string>;
+} {
+  const rest: Record<string, string> = {};
+  let cookie: string | undefined;
+  for (const [name, value] of Object.entries(headers)) {
+    if (name.toLowerCase() === 'cookie') cookie = value;
+    else rest[name] = value;
+  }
+  return { cookie, headers: rest };
+}
+
+/** Same origin as the target, or the same host upgraded from http to https on default ports */
+export function isTrustedOrigin(url: string, targetUrl: string): boolean {
+  try {
+    const candidate = new URL(url);
+    const target = new URL(targetUrl);
+    if (candidate.origin === target.origin) return true;
+    return (
+      candidate.hostname === target.hostname &&
+      target.protocol === 'http:' &&
+      candidate.protocol === 'https:' &&
+      !target.port &&
+      !candidate.port
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Adds custom headers to requests for the target's own origin only.
+ *
+ * This uses the DevTools Fetch domain because it pauses every redirect hop separately. Context-wide
+ * extraHTTPHeaders, and header overrides in page.route(), both follow redirects to other origins.
+ */
+export async function sendHeadersToOriginOnly(
+  page: Page,
+  targetUrl: string,
+  headers: Record<string, string>
+): Promise<void> {
+  if (Object.keys(headers).length === 0) return;
+
+  const overridden = new Set(Object.keys(headers).map((name) => name.toLowerCase()));
+  const custom = Object.entries(headers).map(([name, value]) => ({ name, value }));
+  const session = await page.context().newCDPSession(page);
+
+  session.on('Fetch.requestPaused', ({ requestId, request }) => {
+    const command = isTrustedOrigin(request.url, targetUrl)
+      ? {
+          requestId,
+          headers: [
+            ...Object.entries(request.headers)
+              .filter(([name]) => !overridden.has(name.toLowerCase()))
+              .map(([name, value]) => ({ name, value: String(value) })),
+            ...custom,
+          ],
+        }
+      : { requestId };
+    session.send('Fetch.continueRequest', command).catch(() => {}); // The page may already be closed
+  });
+  await session.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+}
+
+/**
  * Resolves device viewport, scale factor, and user agent parameters
  */
 export function resolveDeviceConfig(options: {

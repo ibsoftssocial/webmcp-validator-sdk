@@ -35,11 +35,14 @@ export interface ViewportOption {
 }
 
 export interface ScanTargetOptions {
-  /** Target URL to scan (e.g. https://example.com or http://localhost:3000) */
+  /** Target URL to scan (e.g. https://example.com). Localhost needs allowPrivateNetwork. */
   url: string;
   /** Max time to wait for page load & tool registrations in milliseconds */
   timeoutMs?: number;
-  /** Custom HTTP headers (e.g. Authorization or Cookies) */
+  /**
+   * Custom HTTP headers (e.g. Authorization or Cookie). Sent only to the target's own origin,
+   * never to third-party hosts the page loads from or redirects to.
+   */
   headers?: Record<string, string>;
   /** Custom user agent string */
   userAgent?: string;
@@ -67,6 +70,21 @@ export interface ScanTargetOptions {
   hydrationWaitMs?: number;
   /** Whether to probe host-level well-known endpoints (/.well-known/mcp.json, /llms.txt) if not linked in HTML (default: true for root path, false for subpaths) */
   probeWellKnown?: boolean;
+  /**
+   * Allow `url` to be localhost, a private address or a reserved address (default: false).
+   * Use it to test your own sites. Never turn it on for URLs supplied by other people.
+   * A public site can never redirect the scanner to such an address, even with this on.
+   */
+  allowPrivateNetwork?: boolean;
+}
+
+export interface DuplicateTool {
+  /** Tool name that was registered more than once */
+  name: string;
+  /** How many times it was registered */
+  count: number;
+  /** Where the registrations came from */
+  sources: DiscoverySource[];
 }
 
 export interface DeclarativeMetadata {
@@ -147,6 +165,8 @@ export interface WebMCPDetectionResult {
   llmsTxtContent?: string;
   /** List of all tools discovered on the page (imperative and manifest) */
   tools: DiscoveredTool[];
+  /** Tool names registered more than once. `tools` keeps only the first of each. */
+  duplicateTools?: DuplicateTool[];
   /** Declarative HTML discovery details (<meta>, <link>) */
   declarativeMetadata?: DeclarativeMetadata;
   /** Manifest discovery details (/.well-known/mcp.json, etc.) */
@@ -175,6 +195,8 @@ export interface WebMCPDetectionResult {
   metaRobotsBlocking?: boolean;
   /** Whether X-Robots-Tag HTTP header contains restrictive noai / noindex directives */
   xRobotsTagBlocking?: boolean;
+  /** True when the page could not be loaded, so nothing below the URL was actually measured */
+  scanFailed?: boolean;
   /** Errors encountered during scanning */
   scanErrors: string[];
 }

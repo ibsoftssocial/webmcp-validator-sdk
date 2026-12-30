@@ -44,6 +44,8 @@ export interface LintResult {
   rulesExecuted: number;
   /** Evaluation execution duration in ms */
   durationMs: number;
+  /** True when the linter was not run */
+  skipped?: boolean;
 }
 
 export interface LinterOptions {

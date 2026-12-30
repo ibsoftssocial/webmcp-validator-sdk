@@ -105,6 +105,11 @@ export function renderTerminalReport(
     lines.push('');
   }
 
+  if (report.summary.lintSkipped) {
+    lines.push(gray('Linter rules were not run.'));
+    lines.push('');
+  }
+
   if (report.findings.length > 0) {
     lines.push(bold(`Audit Findings (${report.findings.length}):`));
     for (const f of report.findings) {

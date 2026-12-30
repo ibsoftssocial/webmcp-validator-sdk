@@ -38,48 +38,52 @@ jobs:
         uses: ibsoftssocial/webmcp-validator-sdk@main
         with:
           url: 'http://localhost:3000'
+          allow-private-network: 'true' # Needed for localhost, which is blocked by default
           fail-under: '80'
           format: 'pretty'
 ```
 
 ---
 
-### 2. GitHub Code Scanning (SARIF Security Alerts)
+### 2. Saving an HTML Report
 
-Export findings in OASIS **SARIF 2.1.0** format to surface security warnings directly inside the GitHub **Security -> Code scanning** tab:
+Run the CLI directly and keep the HTML report as a workflow artifact. A Markdown report is added to the job summary automatically:
 
 ```yaml
-name: WebMCP Security Scan
+name: WebMCP Quality Gate
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
 
 jobs:
-  sarif-scan:
+  audit:
     runs-on: ubuntu-latest
-    permissions:
-      security-events: write
 
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Run WebMCP Scan with SARIF Export
-        run: |
-          npx webmcp-validator-cli scan https://staging.example.com \
-            --format sarif \
-            -o results.sarif \
-            --fail-under 80
-
-      - name: Upload SARIF to GitHub Security Tab
-        uses: github/codeql-action/upload-sarif@v3
-        if: always()
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          sarif_file: results.sarif
+          node-version: 20
+
+      - name: Install Chromium
+        run: npx --yes playwright install --with-deps chromium
+
+      - name: Run WebMCP Audit
+        run: |
+          npx --yes webmcp-validator-cli scan https://staging.example.com \
+            --fail-under 80 \
+            -o webmcp-report.html
+
+      - name: Save HTML Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webmcp-report
+          path: webmcp-report.html
 ```
+
+> **SARIF and GitHub code scanning:** SARIF reports point to web page addresses, not files in your repository, so GitHub's Security tab doesn't accept them. Use `--format sarif` with other tools that read SARIF 2.1.0.
 
 ---
 
@@ -88,9 +92,13 @@ jobs:
 Generate JUnit XML reports to display test runs in GitHub Actions UI summaries:
 
 ```yaml
+- name: Install Chromium
+  run: npx --yes playwright install --with-deps chromium
+
 - name: Run WebMCP Audit (JUnit XML)
   run: |
     npx webmcp-validator-cli scan http://localhost:3000 \
+      --allow-private-network \
       --format junit \
       -o reports/junit.xml \
       --fail-under 80
@@ -118,7 +126,7 @@ webmcp_readiness:
   stage: audit
   image: node:20
   before_script:
-    - npx playwright install-deps chromium
+    - npx playwright install --with-deps chromium
   script:
     - npx webmcp-validator-cli scan https://staging.example.com --fail-under 80 --format junit -o junit.xml
   artifacts:
@@ -154,7 +162,7 @@ pipelines:
 The `--fail-under` flag controls the strictness of CI gating:
 
 - Exit Code `0`: Audit score is equal to or greater than the threshold (or passed).
-- Exit Code `1`: Audit score is strictly lower than the threshold, breaking the pipeline.
+- Exit Code `1`: Audit score is strictly lower than the threshold, an option value is invalid, or a page could not be loaded, breaking the pipeline.
 
 ```bash
 # Permissive warning mode (score >= 60 passes)

@@ -1,4 +1,6 @@
 import { AgentDirectivesResult } from '../types/index.js';
+import { guardedFetchFor } from '../net/index.js';
+import { looksLikeHtml, PROBE_USER_AGENT } from './content-guards.js';
 
 export interface AgentDirectivesDiscovererOptions {
   /** Target page URL being audited */
@@ -9,54 +11,102 @@ export interface AgentDirectivesDiscovererOptions {
   probeWellKnown?: boolean;
   /** Timeout for HTTP requests in milliseconds (default: 5000) */
   timeoutMs?: number;
-  /** Custom fetch implementation (defaults to global fetch) */
+  /** Custom fetch implementation (defaults to one that keeps public pages out of private networks) */
   fetchFn?: typeof fetch;
+  /** Allow a page URL that is localhost or a private address (default: false) */
+  allowPrivateNetwork?: boolean;
 }
 
 const MAX_DIRECTIVE_BYTES = 128 * 1024; // 128KB max text size
 
+const AI_BOTS = ['gptbot', 'claudebot', 'google-extended', 'anthropic-ai', 'perplexitybot'];
+
+interface RobotsRule {
+  allow: boolean;
+  pattern: string;
+}
+
+/** Matches a robots.txt path pattern, where `*` is any text and a trailing `$` anchors the end */
+function robotsPatternMatches(pattern: string, path: string): boolean {
+  const anchored = pattern.endsWith('$');
+  const parts = (anchored ? pattern.slice(0, -1) : pattern).split('*');
+  if (!path.startsWith(parts[0]!)) return false;
+
+  let position = parts[0]!.length;
+  for (let i = 1; i < parts.length; i++) {
+    const part = parts[i]!;
+    if (anchored && i === parts.length - 1) {
+      return path.length - part.length >= position && path.endsWith(part);
+    }
+    const found = path.indexOf(part, position);
+    if (found === -1) return false;
+    position = found + part.length;
+  }
+  return !anchored || position === path.length;
+}
+
+/** The longest matching pattern decides, and allow wins a tie (RFC 9309 section 2.2.2) */
+function robotsRulesAllow(rules: RobotsRule[], path: string): boolean {
+  let best: RobotsRule | undefined;
+  for (const rule of rules) {
+    if (!rule.pattern || !robotsPatternMatches(rule.pattern, path)) continue;
+    if (
+      !best ||
+      rule.pattern.length > best.pattern.length ||
+      (rule.pattern.length === best.pattern.length && rule.allow)
+    ) {
+      best = rule;
+    }
+  }
+  return best ? best.allow : true;
+}
+
 /**
- * Checks robots.txt content to determine if AI agent bots are generally permitted
+ * Checks robots.txt content to determine if AI agent bots may crawl a path (default: the site root).
+ * Each bot follows the group that names it, or the `*` group when none does.
  */
-export function analyzeRobotsTxt(robotsTxt: string): { aiCrawlersAllowed: boolean; sitemapUrl?: string } {
-  const lines = robotsTxt.split(/\r?\n/);
-  const aiBots = ['gptbot', 'claudebot', 'google-extended', 'anthropic-ai', 'perplexitybot'];
+export function analyzeRobotsTxt(
+  robotsTxt: string,
+  path: string = '/'
+): { aiCrawlersAllowed: boolean; sitemapUrl?: string } {
+  const groups = new Map<string, RobotsRule[]>();
   let currentAgents: string[] = [];
-  let isAiBlocked = false;
+  let groupHasRules = false;
   let sitemapUrl: string | undefined;
 
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
+  for (const rawLine of robotsTxt.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)) {
+    const colon = rawLine.indexOf(':');
+    if (colon === -1) continue;
+    const key = rawLine.slice(0, colon).trim().toLowerCase();
+    const rawValue = rawLine.slice(colon + 1);
 
-    const lower = line.toLowerCase();
-    if (lower.startsWith('user-agent:')) {
-      const agent = lower.replace('user-agent:', '').trim();
+    if (key === 'sitemap') {
+      sitemapUrl ??= rawValue.trim() || undefined;
+      continue;
+    }
+
+    const value = rawValue.split('#')[0]!.trim();
+    if (key === 'user-agent') {
+      // Consecutive user-agent lines share a group; one that follows rules starts a new group
+      if (groupHasRules) {
+        currentAgents = [];
+        groupHasRules = false;
+      }
+      const agent = value.split('/')[0]!.trim().toLowerCase();
       currentAgents.push(agent);
-    } else if (lower.startsWith('disallow:')) {
-      const path = lower.replace('disallow:', '').trim();
-      if (path === '/' || path === '/*') {
-        const matchesAiBot = currentAgents.some(
-          (agent) => agent === '*' || aiBots.some((bot) => agent.includes(bot))
-        );
-        if (matchesAiBot) {
-          isAiBlocked = true;
-        }
-      }
-    } else if (lower.startsWith('allow:')) {
-      const path = lower.replace('allow:', '').trim();
-      if (path === '/' || path === '/*') {
-        isAiBlocked = false;
-      }
-    } else if (lower.startsWith('sitemap:')) {
-      const candidateSitemap = line.slice(8).trim();
-      if (candidateSitemap && !sitemapUrl) {
-        sitemapUrl = candidateSitemap;
+      if (!groups.has(agent)) groups.set(agent, []);
+    } else if (key === 'allow' || key === 'disallow') {
+      groupHasRules = true;
+      for (const agent of currentAgents) {
+        groups.get(agent)!.push({ allow: key === 'allow', pattern: value });
       }
     }
   }
 
-  return { aiCrawlersAllowed: !isAiBlocked, sitemapUrl };
+  const aiCrawlersAllowed = AI_BOTS.every((bot) =>
+    robotsRulesAllow(groups.get(bot) ?? groups.get('*') ?? [], path)
+  );
+  return { aiCrawlersAllowed, sitemapUrl };
 }
 
 /**
@@ -69,15 +119,17 @@ export async function discoverAgentDirectives(
   options: AgentDirectivesDiscovererOptions
 ): Promise<AgentDirectivesResult> {
   const { pageUrl, helpLinks = [], timeoutMs = 5000 } = options;
-  const fetchFn = options.fetchFn ?? globalThis.fetch;
+  const fetchFn = options.fetchFn ?? (await guardedFetchFor(pageUrl, options));
   const errors: string[] = [];
 
   let origin = '';
   let pathname = '/';
+  let robotsPath = '/';
   try {
     const parsed = new URL(pageUrl);
     origin = parsed.origin;
     pathname = parsed.pathname || '/';
+    robotsPath = pathname + parsed.search;
   } catch {
     origin = pageUrl;
   }
@@ -117,7 +169,7 @@ export async function discoverAgentDirectives(
       const res = await fetchFn(candidate, {
         headers: {
           'Accept': 'text/plain, text/markdown, */*',
-          'User-Agent': 'WebMCP-Validator/0.1.1 (+https://github.com/ibsoftssocial/webmcp-validator-sdk)',
+          'User-Agent': PROBE_USER_AGENT,
         },
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -126,7 +178,7 @@ export async function discoverAgentDirectives(
         const text = await res.text();
         const trimmed = text.trim();
         // Guard against HTML error pages returned with HTTP 200
-        if (!trimmed.startsWith('<!DOCTYPE') && !trimmed.startsWith('<html')) {
+        if (!looksLikeHtml(trimmed, res.headers?.get?.('content-type'))) {
           hasLlmsTxt = true;
           llmsTxtUrl = candidate;
           llmsTxtContent = trimmed.slice(0, MAX_DIRECTIVE_BYTES);
@@ -147,7 +199,7 @@ export async function discoverAgentDirectives(
       const res = await fetchFn(fullLlmsUrl, {
         headers: {
           'Accept': 'text/plain, text/markdown, */*',
-          'User-Agent': 'WebMCP-Validator/0.1.1 (+https://github.com/ibsoftssocial/webmcp-validator-sdk)',
+          'User-Agent': PROBE_USER_AGENT,
         },
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -155,7 +207,7 @@ export async function discoverAgentDirectives(
       if (res.ok) {
         const text = await res.text();
         const trimmed = text.trim();
-        if (!trimmed.startsWith('<!DOCTYPE') && !trimmed.startsWith('<html')) {
+        if (!looksLikeHtml(trimmed, res.headers?.get?.('content-type'))) {
           hasLlmsFullTxt = true;
           llmsFullTxtUrl = fullLlmsUrl;
         }
@@ -170,7 +222,7 @@ export async function discoverAgentDirectives(
       const res = await fetchFn(robotsUrl, {
         headers: {
           'Accept': 'text/plain, */*',
-          'User-Agent': 'WebMCP-Validator/0.1.1 (+https://github.com/ibsoftssocial/webmcp-validator-sdk)',
+          'User-Agent': PROBE_USER_AGENT,
         },
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -178,10 +230,10 @@ export async function discoverAgentDirectives(
       if (res.ok) {
         const text = await res.text();
         const trimmed = text.trim();
-        if (!trimmed.startsWith('<!DOCTYPE') && !trimmed.startsWith('<html')) {
+        if (!looksLikeHtml(trimmed, res.headers?.get?.('content-type'))) {
           hasRobotsTxt = true;
           robotsTxtContent = trimmed.slice(0, MAX_DIRECTIVE_BYTES);
-          const analysis = analyzeRobotsTxt(trimmed);
+          const analysis = analyzeRobotsTxt(trimmed, robotsPath);
           aiCrawlersAllowed = analysis.aiCrawlersAllowed;
           if (analysis.sitemapUrl) {
             hasSitemapXml = true;
@@ -199,7 +251,7 @@ export async function discoverAgentDirectives(
       const res = await fetchFn(candidateSitemap, {
         headers: {
           'Accept': 'application/xml, text/xml, */*',
-          'User-Agent': 'WebMCP-Validator/0.1.1 (+https://github.com/ibsoftssocial/webmcp-validator-sdk)',
+          'User-Agent': PROBE_USER_AGENT,
         },
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -208,9 +260,8 @@ export async function discoverAgentDirectives(
         const text = await res.text();
         const trimmed = text.trim();
         if (
-          !trimmed.startsWith('<!DOCTYPE html') &&
-          !trimmed.startsWith('<html') &&
-          (trimmed.includes('<urlset') || trimmed.includes('<sitemapindex') || trimmed.includes('<?xml'))
+          !looksLikeHtml(trimmed) &&
+          (trimmed.includes('<urlset') || trimmed.includes('<sitemapindex'))
         ) {
           hasSitemapXml = true;
           sitemapUrl = candidateSitemap;

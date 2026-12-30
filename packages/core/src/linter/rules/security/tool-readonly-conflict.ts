@@ -8,7 +8,7 @@ export const toolReadOnlyConflictRule: LintRule = {
   defaultSeverity: 'error',
   penaltyPoints: 10,
   scope: 'tool',
-  docsUrl: 'https://github.com/webmachinelearning/webmcp/blob/main/spec/security.md#mutually-exclusive-hints',
+  docsUrl: 'https://github.com/ibsoftssocial/webmcp-validator-sdk/blob/main/docs/rules/SEC-002.md',
 
   validate(context: RuleContext): RuleFinding[] {
     const findings: RuleFinding[] = [];

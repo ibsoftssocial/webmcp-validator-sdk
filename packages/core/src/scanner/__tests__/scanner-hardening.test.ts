@@ -11,6 +11,7 @@ describe('Scanner Hardening & Network Edge Cases (Day 5)', () => {
     scanner = new PlaywrightScanner({
       headless: true,
       persistentBrowser: true,
+      allowPrivateNetwork: true,
       defaultTimeoutMs: 10000,
     });
   });

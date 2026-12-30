@@ -16,7 +16,7 @@ export const toolNameFormatRule: LintRule = {
   defaultSeverity: 'error',
   penaltyPoints: 10,
   scope: 'tool',
-  docsUrl: 'https://github.com/webmachinelearning/webmcp/blob/main/spec/tools.md#naming',
+  docsUrl: 'https://github.com/ibsoftssocial/webmcp-validator-sdk/blob/main/docs/rules/TQ-001.md',
 
   validate(context: RuleContext): RuleFinding[] {
     const findings: RuleFinding[] = [];

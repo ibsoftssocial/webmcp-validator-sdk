@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { Command } from 'commander';
+import { Command, InvalidArgumentError } from 'commander';
 import chalk from 'chalk';
 import ora from 'ora';
 import Table from 'cli-table3';
@@ -12,6 +12,9 @@ import {
   generateReport,
   saveReportToFile,
   inferReportFormat,
+  normalizeReportFormat,
+  PRIVATE_ADDRESS_MESSAGE,
+  skippedLintResult,
   ReportFormat,
   batchAudit,
   generateBatchReport,
@@ -23,7 +26,7 @@ const program = new Command();
 program
   .name('webmcp-validator')
   .description('Audit, scan, and validate WebMCP tools on websites')
-  .version('0.1.1');
+  .version('0.2.0');
 
 function getGradeBadge(grade: GradeRating): string {
   switch (grade) {
@@ -50,153 +53,136 @@ function collectHeaders(value: string, previous: Record<string, string> = {}): R
   return previous;
 }
 
+function parseScore(value: string): number {
+  const score = Number(value);
+  if (value.trim() === '' || !Number.isFinite(score) || score < 0 || score > 100) {
+    throw new InvalidArgumentError('Expected a number from 0 to 100.');
+  }
+  return score;
+}
+
+function parsePositiveInt(value: string): number {
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < 1) {
+    throw new InvalidArgumentError('Expected a whole number of 1 or more.');
+  }
+  return number;
+}
+
+function parseFormat(value: string): ReportFormat {
+  const format = normalizeReportFormat(value);
+  if (!format) {
+    throw new InvalidArgumentError('Expected pretty, json, markdown (md), html, sarif, or junit (xml).');
+  }
+  return format;
+}
+
+const PRIVATE_NETWORK_HINT = 'To scan your own local or private site, add --allow-private-network';
+
+/** When running inside GitHub Actions, adds a Markdown report to the job summary */
+async function appendStepSummary(markdown: string): Promise<void> {
+  if (!process.env.GITHUB_STEP_SUMMARY) return;
+  try {
+    await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, markdown + '\n', 'utf8');
+  } catch {}
+}
+
 program
   .command('scan')
   .description('Scan a website for WebMCP tools and evaluate agent readiness')
-  .argument('<url>', 'Target website URL to scan (e.g., https://example.com or http://localhost:3000)')
-  .option('-t, --timeout <ms>', 'Timeout in milliseconds', '15000')
+  .argument('<url>', 'Target website URL to scan (e.g., https://example.com)')
+  .option('-t, --timeout <ms>', 'Timeout in milliseconds', parsePositiveInt, 15000)
   .option('-m, --mobile', 'Emulate mobile device viewport and user-agent')
   .option('--block-media', 'Block images, media, and fonts to accelerate scan')
   .option('-c, --cookie <string>', 'Custom session cookie string (e.g. "auth_token=xyz; session=123")')
-  .option('-H, --header <string>', 'Custom HTTP header (Key: Value)', collectHeaders, {})
+  .option('-H, --header <string>', 'Custom HTTP header (Key: Value), sent only to the target origin', collectHeaders, {})
   .option('--no-stealth', 'Disable anti-bot stealth emulation')
   .option('--wait-network-idle', 'Wait for network idle before evaluating tools')
+  .option('--allow-private-network', 'Allow scanning localhost and private or reserved addresses (blocked by default)')
   .option('--no-lint', 'Do not run linter rules on discovered tools')
   .option('--min-severity <level>', 'Minimum finding severity: error, warning, info')
   .option('--category <category>', 'Filter lint findings by category')
   .option('--rules <ids>', 'Comma-separated list of rule IDs to evaluate')
   .option('--skip-rules <ids>', 'Comma-separated list of rule IDs to skip')
   .option('-o, --output <file>', 'Save output report to file (json, md, html, sarif, or xml)')
-  .option('--format <type>', 'Output format: pretty, json, markdown, html, sarif, junit', 'pretty')
-  .option('--fail-under <score>', 'Exit with code 1 if score is below this threshold')
+  .option('--format <type>', 'Output format: pretty, json, markdown, html, sarif, junit', parseFormat, 'pretty')
+  .option('--fail-under <score>', 'Exit with code 1 if score is below this threshold (0-100)', parseScore)
   .action(async (url: string, options: any) => {
-    const timeoutMs = parseInt(options.timeout, 10) || 15000;
+    const failUnderThreshold: number | undefined = options.failUnder;
     const spinner = ora(`Launching Chromium and scanning ${chalk.cyan(url)}...`).start();
 
     try {
       const result = await scanUrl({
         url,
-        timeoutMs,
+        timeoutMs: options.timeout,
         isMobile: !!options.mobile,
         blockMedia: !!options.blockMedia,
+        allowPrivateNetwork: !!options.allowPrivateNetwork,
         cookies: options.cookie,
         headers: options.header,
         stealth: options.stealth,
         waitForNetworkIdle: !!options.waitNetworkIdle,
       });
 
+      const lintEnabled = options.lint !== false && !result.scanFailed;
+      const lintResult = lintEnabled
+        ? await lintWebMCP(result, {
+            minSeverity: options.minSeverity,
+            categories: options.category ? [options.category] : undefined,
+            includeRules: options.rules ? options.rules.split(',').map((s: string) => s.trim()) : undefined,
+            excludeRules: options.skipRules ? options.skipRules.split(',').map((s: string) => s.trim()) : undefined,
+          })
+        : null;
+
+      // The score does not depend on lint findings, so --no-lint still produces one to gate on
+      const readinessReport = calculateReadinessScore(result, lintResult ?? skippedLintResult(result.url), {
+        passingScore: failUnderThreshold ?? 80,
+      });
+
+      if (result.scanFailed) {
+        spinner.fail(`Could not scan ${url}`);
+        for (const error of result.scanErrors) {
+          console.error(chalk.red(error));
+        }
+        // The option cannot help when a public page redirected here, which adds a second message
+        if (result.scanErrors.length === 1 && result.scanErrors[0]!.includes(PRIVATE_ADDRESS_MESSAGE)) {
+          console.error(chalk.yellow(PRIVATE_NETWORK_HINT));
+        }
+        if (options.format === 'json') {
+          console.log(JSON.stringify({ ...result, readiness: readinessReport }, null, 2));
+        }
+        await appendStepSummary(generateReport(readinessReport, 'markdown'));
+        if (options.output) {
+          console.error(chalk.yellow(`No report was saved to ${options.output} because the page could not be loaded.`));
+        }
+        process.exitCode = 1;
+        return;
+      }
+
       spinner.succeed(`Scan completed in ${chalk.yellow(result.durationMs + 'ms')}`);
 
-      let lintResult: any = null;
-      let readinessReport: any = null;
-      const failUnderThreshold = options.failUnder ? parseInt(options.failUnder, 10) : undefined;
-
-      if (options.lint !== false) {
-        lintResult = await lintWebMCP(result, {
-          minSeverity: options.minSeverity,
-          categories: options.category ? [options.category] : undefined,
-          includeRules: options.rules ? options.rules.split(',').map((s: string) => s.trim()) : undefined,
-          excludeRules: options.skipRules ? options.skipRules.split(',').map((s: string) => s.trim()) : undefined,
-        });
-
-        readinessReport = calculateReadinessScore(result, lintResult, {
-          passingScore: failUnderThreshold ?? 80,
-        });
+      if (failUnderThreshold !== undefined && readinessReport.overallScore < failUnderThreshold) {
+        process.exitCode = 1;
       }
 
       // Save report to file if -o / --output specified
       if (options.output) {
-        if (readinessReport) {
-          const outFormat: ReportFormat =
-            options.format && options.format !== 'pretty'
-              ? (options.format as ReportFormat)
-              : inferReportFormat(options.output);
-          await saveReportToFile(readinessReport, options.output, { format: outFormat });
-        } else {
-          const resolvedPath = path.resolve(options.output);
-          await fs.mkdir(path.dirname(resolvedPath), { recursive: true });
-          await fs.writeFile(resolvedPath, JSON.stringify(result, null, 2), 'utf8');
-        }
+        const outFormat: ReportFormat =
+          options.format !== 'pretty' ? options.format : inferReportFormat(options.output);
+        await saveReportToFile(readinessReport, options.output, { format: outFormat });
       }
+
+      await appendStepSummary(generateReport(readinessReport, 'markdown'));
 
       if (options.format === 'json') {
-        const jsonOutput = lintResult
-          ? { ...result, lint: lintResult, readiness: readinessReport }
-          : result;
+        const jsonOutput = { ...result, ...(lintResult ? { lint: lintResult } : {}), readiness: readinessReport };
         console.log(JSON.stringify(jsonOutput, null, 2));
-        if (
-          failUnderThreshold !== undefined &&
-          readinessReport &&
-          readinessReport.overallScore < failUnderThreshold
-        ) {
-          process.exit(1);
-        }
         return;
       }
 
-      if (options.format === 'markdown' || options.format === 'md') {
-        if (readinessReport) {
-          console.log(generateReport(readinessReport, 'markdown'));
-        }
-        if (
-          failUnderThreshold !== undefined &&
-          readinessReport &&
-          readinessReport.overallScore < failUnderThreshold
-        ) {
-          process.exit(1);
-        }
+      if (options.format !== 'pretty') {
+        console.log(generateReport(readinessReport, options.format));
         return;
-      }
-
-      if (options.format === 'html') {
-        if (readinessReport) {
-          console.log(generateReport(readinessReport, 'html'));
-        }
-        if (
-          failUnderThreshold !== undefined &&
-          readinessReport &&
-          readinessReport.overallScore < failUnderThreshold
-        ) {
-          process.exit(1);
-        }
-        return;
-      }
-
-      if (options.format === 'sarif') {
-        if (readinessReport) {
-          console.log(generateReport(readinessReport, 'sarif'));
-        }
-        if (
-          failUnderThreshold !== undefined &&
-          readinessReport &&
-          readinessReport.overallScore < failUnderThreshold
-        ) {
-          process.exit(1);
-        }
-        return;
-      }
-
-      if (options.format === 'junit' || options.format === 'xml') {
-        if (readinessReport) {
-          console.log(generateReport(readinessReport, 'junit'));
-        }
-        if (
-          failUnderThreshold !== undefined &&
-          readinessReport &&
-          readinessReport.overallScore < failUnderThreshold
-        ) {
-          process.exit(1);
-        }
-        return;
-      }
-
-
-      // If running inside GitHub Actions CI, automatically export Markdown summary to GITHUB_STEP_SUMMARY
-      if (process.env.GITHUB_STEP_SUMMARY && readinessReport) {
-        try {
-          const stepSummaryMarkdown = generateReport(readinessReport, 'markdown');
-          await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, stepSummaryMarkdown + '\n', 'utf8');
-        } catch {}
       }
 
       console.log('\n' + chalk.bold.underline('WebMCP Discovery Results:'));
@@ -388,15 +374,13 @@ program
 
       if (
         failUnderThreshold !== undefined &&
-        readinessReport &&
         readinessReport.overallScore < failUnderThreshold
       ) {
-        console.log(
+        console.error(
           chalk.red.bold(
             `\n✖ Readiness score (${readinessReport.overallScore}) is below threshold (--fail-under ${failUnderThreshold}). Exiting with code 1.`
           )
         );
-        process.exit(1);
       }
 
       console.log('');
@@ -413,14 +397,15 @@ program
   .argument('[urls...]', 'Target website URLs to scan')
   .option('--sitemap <url>', 'Sitemap XML URL to crawl and audit discovered page URLs')
   .option('-f, --file <path>', 'Read URLs from a text file (one URL per line)')
-  .option('-c, --concurrency <number>', 'Concurrent browser workers (default: 3)', '3')
-  .option('-l, --limit <number>', 'Maximum number of pages to audit (default: 25)', '25')
-  .option('-t, --timeout <ms>', 'Timeout per page in milliseconds', '15000')
+  .option('-c, --concurrency <number>', 'Concurrent browser workers', parsePositiveInt, 3)
+  .option('-l, --limit <number>', 'Maximum number of pages to audit', parsePositiveInt, 25)
+  .option('-t, --timeout <ms>', 'Timeout per page in milliseconds', parsePositiveInt, 15000)
   .option('-m, --mobile', 'Emulate mobile device viewport and user-agent')
   .option('--block-media', 'Block images, media, and fonts to accelerate scans')
+  .option('--allow-private-network', 'Allow scanning localhost and private or reserved addresses (blocked by default)')
   .option('-o, --output <file>', 'Save output report to file (json, md, html, sarif, or xml)')
-  .option('--format <type>', 'Output format: pretty, json, markdown, html, sarif, junit', 'pretty')
-  .option('--fail-under <score>', 'Exit with code 1 if site-wide average score is below threshold')
+  .option('--format <type>', 'Output format: pretty, json, markdown, html, sarif, junit', parseFormat, 'pretty')
+  .option('--fail-under <score>', 'Exit with code 1 if site-wide average score is below threshold (0-100)', parseScore)
   .action(async (cliUrls: string[], options: any) => {
     const urls: string[] = [...cliUrls];
 
@@ -443,11 +428,8 @@ program
       process.exit(1);
     }
 
-    const concurrency = parseInt(options.concurrency, 10) || 3;
-    const limit = parseInt(options.limit, 10) || 25;
-    const timeoutMs = parseInt(options.timeout, 10) || 15000;
-    const failUnderThreshold = options.failUnder ? parseInt(options.failUnder, 10) : undefined;
-    const isPretty = !options.format || options.format === 'pretty';
+    const failUnderThreshold: number | undefined = options.failUnder;
+    const isPretty = options.format === 'pretty';
 
     const spinner = isPretty ? ora('Starting WebMCP batch audit...').start() : null;
 
@@ -455,13 +437,14 @@ program
       const result = await batchAudit({
         urls,
         sitemapUrl: options.sitemap,
-        concurrency,
-        limit,
+        concurrency: options.concurrency,
+        limit: options.limit,
         failUnder: failUnderThreshold,
         scannerOptions: {
-          timeoutMs,
+          timeoutMs: options.timeout,
           isMobile: !!options.mobile,
           blockMedia: !!options.blockMedia,
+          allowPrivateNetwork: !!options.allowPrivateNetwork,
         },
         onProgress: (p) => {
           if (!spinner) return;
@@ -483,59 +466,46 @@ program
 
       // Save report to file if -o / --output specified
       if (options.output) {
-        const outFormat: ReportFormat =
-          options.format && options.format !== 'pretty'
-            ? (options.format as ReportFormat)
-            : inferReportFormat(options.output);
+        const outFormat: ReportFormat = isPretty ? inferReportFormat(options.output) : options.format;
         await saveBatchReportToFile(result, options.output, { format: outFormat });
       }
 
-      // If running inside GitHub Actions, append markdown report to GITHUB_STEP_SUMMARY
-      if (process.env.GITHUB_STEP_SUMMARY) {
-        try {
-          const stepSummaryMarkdown = generateBatchReport(result, 'markdown');
-          await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, stepSummaryMarkdown + '\n', 'utf8');
-        } catch {}
-      }
+      await appendStepSummary(generateBatchReport(result, 'markdown'));
 
-      // Format stdout output
-      if (options.format === 'json') {
-        console.log(generateBatchReport(result, 'json'));
-      } else if (options.format === 'markdown' || options.format === 'md') {
-        console.log(generateBatchReport(result, 'markdown'));
-      } else if (options.format === 'html') {
-        console.log(generateBatchReport(result, 'html'));
-
-      } else if (options.format === 'sarif') {
-        console.log(generateBatchReport(result, 'sarif'));
-      } else if (options.format === 'junit' || options.format === 'xml') {
-        console.log(generateBatchReport(result, 'junit'));
-      } else {
-        console.log(generateBatchReport(result, 'pretty'));
-      }
+      console.log(generateBatchReport(result, options.format));
 
       if (options.output && isPretty) {
         console.log(chalk.green(`\n✔ Batch audit report saved to ${chalk.bold(options.output)}`));
       }
 
-      if (
-        failUnderThreshold !== undefined &&
-        result.averageScore < failUnderThreshold
-      ) {
-        console.log(
+      // Messages go to stderr so that stdout stays valid JSON, SARIF or XML
+      if (failUnderThreshold !== undefined && result.averageScore < failUnderThreshold) {
+        console.error(
           chalk.red.bold(
             `\n✖ Site-wide average score (${result.averageScore}) is below threshold (--fail-under ${failUnderThreshold}). Exiting with code 1.`
           )
         );
-        process.exit(1);
+        process.exitCode = 1;
       }
-
-      process.exit(0);
+      if (result.errors.length > 0) {
+        console.error(chalk.red.bold(`\n✖ ${result.errors.length} scan error(s). Exiting with code 1.`));
+        for (const { url, error } of result.errors) {
+          console.error(chalk.red(`  ${url}: ${error}`));
+        }
+        if (!options.allowPrivateNetwork && result.errors.some((e) => e.error.endsWith(PRIVATE_ADDRESS_MESSAGE))) {
+          console.error(chalk.yellow(PRIVATE_NETWORK_HINT));
+        }
+        process.exitCode = 1;
+      }
     } catch (err: any) {
       if (spinner) {
         spinner.fail('Batch audit failed');
       }
-      console.error(chalk.red(err instanceof Error ? err.message : String(err)));
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(chalk.red(message));
+      if (!options.allowPrivateNetwork && message.endsWith(PRIVATE_ADDRESS_MESSAGE)) {
+        console.error(chalk.yellow(PRIVATE_NETWORK_HINT));
+      }
       process.exit(1);
     }
   });
